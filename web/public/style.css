@@ -403,6 +403,15 @@ a.tag:hover { text-decoration: none; color: var(--text); }
 .chip--warn { --pill-dot: var(--warn); --pill-bg: var(--warn-soft); --pill-fg: var(--warn); }
 .chips__sep { width: 1px; background: var(--border); margin: 4px; flex: none; }
 
+/* Месяц / период / весь список: поле месяца и даты видны только у своего варианта */
+.tk-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.tk-range__when { display: none; align-items: center; gap: 8px; }
+.tk-range:has(input[name=range][value=month]:checked) [data-when="month"],
+.tk-range:has(input[name=range][value=period]:checked) [data-when="period"] { display: flex; }
+.tk-range__when select { width: auto; min-width: 190px; }
+.tk-range__when input[type=date] { width: auto; }
+.tk-range__when > span { color: var(--text-3); }
+
 .toolbar { display: flex; gap: 8px; align-items: center; }
 .search { position: relative; flex: 1 1 280px; min-width: 0; display: block; }
 .search .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
@@ -467,29 +476,7 @@ a.tr:hover .chev { color: var(--text-2); transform: translateX(2px); }
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 12px;
   padding: 10px 12px 10px 18px; border-top: 1px solid var(--border); color: var(--text-2); font-size: 13px;
 }
-.tfoot__range { white-space: nowrap; }
-.tfoot__range .mono { color: var(--text); font-size: 12.5px; }
-
-/* ============ Страницы списка ============ */
-.pager { display: flex; align-items: center; gap: 2px; position: relative; isolation: isolate; }
-.pg {
-  position: relative; z-index: 2; display: inline-grid; place-items: center;
-  min-width: 32px; height: 32px; padding: 0 7px; border-radius: 8px;
-  color: var(--text-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums;
-  transition: background .15s, color .25s, transform .12s;
-}
-a.pg:hover { background: var(--surface-3); color: var(--text); text-decoration: none; }
-a.pg:active { transform: scale(.92); }
-.pg[aria-current="page"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-.pg--gap { min-width: 18px; padding: 0; color: var(--text-3); letter-spacing: 1px; }
-.pg--step .icon { width: 17px; height: 17px; }
-span.pg--step { opacity: .35; }
-/* Со скриптом текущую страницу подсвечивает бегунок: при листании он переезжает к новому номеру */
-.pager__thumb {
-  position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; border-radius: 8px;
-  background: var(--accent); box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--accent) 70%, transparent);
-}
-.pager.has-thumb .pg[aria-current="page"] { background: transparent; }
+.tfoot__range { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .empty { padding: 40px 18px; text-align: center; color: var(--text-2); }
 
 /* ============ Шторка (телефон) ============ */
@@ -845,6 +832,12 @@ tr.is-editing td { background: var(--accent-soft); }
   .chip { height: 38px; padding: 0 12px; }
   .tabs a { height: 38px; }
 
+  /* Месяц / период / весь список — во всю ширину, поля под ним */
+  .tk-range .seg { display: flex; width: 100%; }
+  .tk-range .seg__opt { flex: 1 1 0; min-width: 0; }
+  .tk-range__when { width: 100%; }
+  .tk-range__when select, .tk-range__when input[type=date] { flex: 1 1 0; min-width: 0; width: 100%; }
+
   /* Фильтры: поиск во всю ширину, корпус/группа/срочность — в шторке снизу */
   .toolbar { flex-wrap: nowrap; }
   .toolbar .search { flex: 1 1 auto; }
@@ -883,13 +876,8 @@ tr.is-editing td { background: var(--accent-soft); }
   .t-who { grid-area: who; justify-content: flex-end; font-size: 13px; color: var(--text-2); }
   .t-who .avatar { display: none; }
   .tr .chev { display: none; }
-  .tfoot { border: 0; padding: 4px 2px; }
-  /* Номера страниц — отдельной строкой по центру, под пальцем */
-  .tfoot { justify-content: center; }
+  .tfoot { border: 0; padding: 4px 2px; justify-content: center; }
   .tfoot__range { width: 100%; text-align: center; }
-  .pager { gap: 0; }
-  .pg { min-width: 34px; height: 36px; padding: 0 5px; }
-  .pager__thumb, .pg[aria-current="page"] { border-radius: 10px; }
   .empty { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 
   /* Карточка заявки */
@@ -958,5 +946,4 @@ tr.is-editing td { background: var(--accent-soft); }
   html[data-nav]::view-transition-old(root) { animation: .12s ease-in both vt-out; }
   html[data-nav]::view-transition-new(root) { animation: .24s var(--ease-out) both fade-in; }
   html.is-loading .topbar::after { animation: none; background: var(--accent); opacity: .5; }
-  a.pg:active { transform: none; }
 }

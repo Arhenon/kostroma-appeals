@@ -1,6 +1,6 @@
 // Поведение поверх серверных страниц панели. Всё работает и без этого файла:
 // ссылки и формы ведут себя обычным образом. Скрипт добавляет переходы между
-// страницами без перезагрузки, живые фильтры и страницы списка, сохранение
+// страницами без перезагрузки, живые фильтры списка, сохранение
 // без перезагрузки и огонь у «Срочно».
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -9,7 +9,6 @@
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const mobile = () => matchMedia('(max-width: 760px)').matches;
   const EASE = 'cubic-bezier(.2, 0, 0, 1)';
-  const SPRING = 'cubic-bezier(.34, 1.36, .64, 1)';
   const pop = (el) => {
     if (el && !calm()) el.animate([{ transform: 'scale(.9)' }, { transform: 'scale(1.06)', offset: .6 }, { transform: 'none' }], { duration: 340, easing: EASE });
   };
@@ -151,48 +150,51 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
 
-  // ---------- Список заявок: фильтры и страницы без перезагрузки ----------
+  // ---------- Список заявок: фильтры без перезагрузки ----------
   // Страница с новыми параметрами запрашивается в фоне, и из неё подменяются
   // блоки с data-live-part — счётчики и таблица. Фокус и курсор в поиске не
   // теряются. Адрес обновляется, чтобы F5 и «Назад» из заявки вернули тот же отбор.
   let list = null;
-  // Последний открытый список: «← Заявки» в карточке вернёт к тому же отбору и странице
+  // Последний открытый список: «← Заявки» в карточке вернёт к тому же отбору
   let lastList = null;
 
   function initList() {
     list = null;
     const form = $('form[data-live-filter]');
     if (!form) return;
-    // Номер страницы в отбор не входит: сменили фильтр — снова с первой страницы
     const query = () => {
       const params = new URLSearchParams();
+      // Месяц и даты периода — только у выбранного варианта: при «Весь список»
+      // в адресе не должно висеть месяца, который ни на что не влияет
+      const range = form.elements.range?.value || '';
+      const off = new Set($$('[data-when]', form).filter(b => b.dataset.when !== range)
+        .flatMap(b => $$('[name]', b).map(el => el.name)));
       // Пустые поля в адрес не пишем: ссылка остаётся короткой
-      for (const [k, v] of new FormData(form)) if (v) params.append(k, v);
+      for (const [k, v] of new FormData(form)) if (v && !off.has(k)) params.append(k, v);
       const qs = params.toString();
       return form.getAttribute('action') + (qs ? '?' + qs : '');
     };
     const filterBtn = $('.filterbtn', form);
     const markExtra = () => filterBtn?.classList.toggle('is-on',
       ['building_id', 'group_id', 'urgency'].some(n => form.elements[n]?.value));
+    const rangeSeg = $('.tk-range .seg', form);
+    const rangeThumb = rangeSeg ? thumbify(rangeSeg, checkedOpt(rangeSeg)) : null;
 
     let current = query();
     let pending = null;
     let timer = null;
 
-    // dir — куда листаем страницы: 1 вперёд, -1 назад, 0 — сменился отбор
-    const load = async (url, dir = 0) => {
+    const load = async (url) => {
       if (pending) pending.abort();
       const ctrl = pending = new AbortController();
       form.setAttribute('aria-busy', 'true');
-      const oldPager = $('[data-pager]');
-      const fromX = oldPager ? pagerX(oldPager) : null;
       try {
         const res = await fetch(url, { signal: ctrl.signal });
         const doc = parse(await res.text());
         const parts = $$('[data-live-part]').map(was => [was, doc.querySelector(`[data-live-part="${was.dataset.livePart}"]`)]);
         if (!res.ok || !parts.length || parts.some(([, now]) => !now)) throw new Error('unexpected page');
         parts.forEach(([was, now]) => {
-          if (was.id === 'tickets-table') flipTable(was, now, dir);
+          if (was.id === 'tickets-table') flipTable(was, now);
           else { was.replaceWith(now); if (was.textContent !== now.textContent && was.dataset.livePart === 'count') pop(now); }
         });
         history.replaceState(history.state, '', url);
@@ -204,19 +206,12 @@
         return;
       }
       if (pending === ctrl) form.removeAttribute('aria-busy');
-      const pager = $('[data-pager]');
-      if (pager) pagerThumb(pager, fromX);
-      // Листали внизу таблицы — показываем начало новой страницы
-      if (dir) {
-        const table = $('#tickets-table');
-        const top = table.getBoundingClientRect().top + scrollY - (parseFloat(getComputedStyle(root).getPropertyValue('--topbar-h')) || 56) - 12;
-        if (scrollY > top) scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' });
-      }
     };
 
     const apply = () => {
       clearTimeout(timer);
       markExtra();
+      rangeThumb?.place();
       const url = query();
       // Поле поиска шлёт change при потере фокуса — тот же отбор повторно не грузим
       if (url === current) return;
@@ -234,55 +229,28 @@
     // Enter в поле поиска — применить сразу, без перезагрузки страницы
     form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
 
-    // «Сбросить» — снять все флажки и поля на месте, без перехода
+    // «Сбросить» — снять все флажки и поля на месте, без перехода. Время — снова
+    // «Весь список»; у месяца пустого варианта нет, он встаёт на первый, текущий
     const reset = () => {
       for (const el of form.elements) {
         if (el.type === 'checkbox') el.checked = false;
-        else if (el.tagName === 'SELECT' || el.type === 'search' || el.type === 'text') el.value = '';
+        else if (el.type === 'radio') el.checked = el.value === '';
+        else if (el.tagName === 'SELECT') el.selectedIndex = 0;
+        else if (el.type === 'search' || el.type === 'text') el.value = '';
       }
       closeSheets();
       apply();
     };
 
-    const pager = $('[data-pager]');
-    if (pager) pagerThumb(pager);
-    list = { load, reset };
+    list = { reset };
   }
   document.addEventListener('click', (e) => {
-    if (!list) return;
-    if (e.target.closest('[data-reset]')) { e.preventDefault(); list.reset(); return; }
-    const pg = e.target.closest('[data-pager] a[data-page]');
-    if (pg && !e.ctrlKey && !e.metaKey && !e.shiftKey && pg.getAttribute('aria-current') !== 'page') {
-      e.preventDefault();
-      const cur = Number($('[data-pager] [aria-current="page"]')?.dataset.page) || 1;
-      list.load(pg.getAttribute('href'), Number(pg.dataset.page) > cur ? 1 : -1);
-    }
+    if (list && e.target.closest('[data-reset]')) { e.preventDefault(); list.reset(); }
   });
 
-  // Подсветка текущей страницы под номерами — тот же бегунок, что у переключателей.
-  // Номера приходят с сервера новой разметкой, поэтому бегунок ставится заново
-  // и выезжает из того места, где стоял старый (fromX — его сдвиг внутри ряда)
-  const pagerX = (pager) => {
-    const cur = $('[aria-current="page"]', pager);
-    return cur ? cur.getBoundingClientRect().left - pager.getBoundingClientRect().left : null;
-  };
-  function pagerThumb(pager, fromX = null) {
-    const cur = $('[aria-current="page"]', pager);
-    if (!cur) return;
-    const th = document.createElement('span');
-    th.className = 'pager__thumb'; th.setAttribute('aria-hidden', 'true');
-    pager.prepend(th); pager.classList.add('has-thumb');
-    const x = pagerX(pager);
-    Object.assign(th.style, { width: cur.offsetWidth + 'px', height: cur.offsetHeight + 'px', transform: `translateX(${x}px)` });
-    if (fromX != null && fromX !== x && !calm()) {
-      th.animate([{ transform: `translateX(${fromX}px)` }, { transform: `translateX(${x}px)` }], { duration: 380, easing: SPRING });
-    }
-  }
-
   // Плавная перестановка строк: оставшиеся съезжают на новые места, лишние тают,
-  // новые проявляются, а сама таблица меняет высоту без рывка. При листании
-  // страниц (dir) новые строки въезжают с той стороны, куда листали
-  function flipTable(oldEl, newEl, dir = 0) {
+  // новые проявляются, а сама таблица меняет высоту без рывка
+  function flipTable(oldEl, newEl) {
     const oldRows = $$('[data-key]', oldEl);
     if (calm() || oldRows.length + $$('[data-key]', newEl).length > 240) { oldEl.replaceWith(newEl); return; }
     const before = new Map(oldRows.map(r => [r.dataset.key, r.getBoundingClientRect()]));
@@ -291,7 +259,6 @@
     oldEl.replaceWith(newEl);
     const cr = newEl.getBoundingClientRect();
     const keep = new Set();
-    const enter = dir ? `translateX(${dir * 28}px)` : 'translateY(8px) scale(.98)';
     let k = 0;
     $$('[data-key]', newEl).forEach(row => {
       const b = before.get(row.dataset.key);
@@ -300,7 +267,7 @@
         const dy = b.top - row.getBoundingClientRect().top;
         if (Math.abs(dy) > .5) row.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 320, easing: EASE });
       } else {
-        row.animate([{ opacity: 0, transform: enter }, { opacity: 1, transform: 'none' }],
+        row.animate([{ opacity: 0, transform: 'translateY(8px) scale(.98)' }, { opacity: 1, transform: 'none' }],
           { duration: 300, delay: 60 + Math.min(k++, 10) * 22, easing: EASE, fill: 'backwards' });
       }
     });
@@ -316,7 +283,7 @@
         width: b.width + 'px', height: b.height + 'px',
       });
       newEl.appendChild(g);
-      g.animate([{ opacity: 1 }, { opacity: 0, transform: dir ? `translateX(${dir * -20}px)` : 'scale(.97)' }],
+      g.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }],
         { duration: 170, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' })
         .finished.finally(() => g.remove());
     });

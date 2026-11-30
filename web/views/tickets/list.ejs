@@ -21,7 +21,7 @@
 
 <div class="pagehead">
   <h1>Заявки</h1>
-  <span class="count mono" id="tickets-count" data-live-part="count"><%= pager.total %></span>
+  <span class="count mono" id="tickets-count" data-live-part="count"><%= total %></span>
 </div>
 
 <%# Кнопки «Фильтр» нет: /app.js применяет фильтры сразу при изменении любого
@@ -41,6 +41,31 @@
       <span class="dot" aria-hidden="true"></span>Без исполнителя
       <span class="n" data-live-part="n-unassigned"><%= counts.unassigned %></span>
     </label>
+  </div>
+
+  <%# За какое время показывать заявки. Поле месяца и даты периода видны только
+      у своего варианта (это делает CSS), а /app.js пишет в адрес лишь их %>
+  <div class="tk-range">
+    <div class="seg" role="radiogroup" aria-label="За какое время">
+      <% ranges.forEach(r => { %>
+        <label class="seg__opt">
+          <input type="radio" name="range" value="<%= r.code %>" <%= filters.range === r.code ? 'checked' : '' %> />
+          <span><%= r.label %></span>
+        </label>
+      <% }) %>
+    </div>
+    <div class="tk-range__when" data-when="month">
+      <select name="month" aria-label="Месяц">
+        <% months.forEach(m => { %>
+          <option value="<%= m.code %>" <%= filters.month === m.code ? 'selected' : '' %>><%= m.label %></option>
+        <% }) %>
+      </select>
+    </div>
+    <div class="tk-range__when" data-when="period">
+      <input type="date" name="from" value="<%= filters.from %>" aria-label="С какого дня" />
+      <span aria-hidden="true">—</span>
+      <input type="date" name="to" value="<%= filters.to %>" aria-label="По какой день" />
+    </div>
   </div>
 
   <div class="toolbar">
@@ -93,7 +118,7 @@
       <div class="sheet__foot">
         <a href="/tickets" class="btn btn-ghost" data-reset>Сбросить</a>
         <button type="button" class="btn btn-primary" data-sheet-close>
-          Показать <span data-live-part="count-sheet"><%= pager.total %></span>
+          Показать <span data-live-part="count-sheet"><%= total %></span>
         </button>
       </div>
     </div>
@@ -135,36 +160,8 @@
     </a>
   <% }) %>
   <% if (tickets.length) { %>
-    <%# Без JS номера страниц — обычные ссылки. /app.js подгружает страницу в фоне
-        и меняет строки на месте, а подсветка переезжает к новому номеру %>
     <div class="tfoot">
-      <span class="tfoot__range"><span class="mono"><%= pager.from %>–<%= pager.to %></span> из <span class="mono"><%= pager.total %></span></span>
-      <% if (pager.pages > 1) { %>
-        <nav class="pager" aria-label="Страницы" data-pager>
-          <% if (pager.prev) { %>
-            <a class="pg pg--step" href="<%= pager.prev %>" rel="prev" aria-label="Предыдущая страница" data-page="<%= pager.page - 1 %>">
-              <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg>
-            </a>
-          <% } else { %>
-            <span class="pg pg--step" aria-hidden="true"><svg class="icon"><use href="#i-chevron-left"></use></svg></span>
-          <% } %>
-          <% pager.items.forEach(it => { %>
-            <% if (!it) { %>
-              <span class="pg pg--gap" aria-hidden="true">…</span>
-            <% } else { %>
-              <a class="pg mono" href="<%= it.url %>" data-page="<%= it.n %>"
-                 <%- it.n === pager.page ? 'aria-current="page"' : '' %>><%= it.n %></a>
-            <% } %>
-          <% }) %>
-          <% if (pager.next) { %>
-            <a class="pg pg--step" href="<%= pager.next %>" rel="next" aria-label="Следующая страница" data-page="<%= pager.page + 1 %>">
-              <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
-            </a>
-          <% } else { %>
-            <span class="pg pg--step" aria-hidden="true"><svg class="icon"><use href="#i-chevron-right"></use></svg></span>
-          <% } %>
-        </nav>
-      <% } %>
+      <span class="tfoot__range"><%= summary %></span>
     </div>
   <% } %>
 </div>

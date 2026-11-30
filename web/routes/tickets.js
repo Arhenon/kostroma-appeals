@@ -24,18 +24,38 @@ const URGENCIES = [
 // отдаём в SQL: pg падал на нём ошибкой, которая уходила на страницу
 const intParam = (v) => (/^\d{1,9}$/.test(String(v ?? '')) ? parseInt(v, 10) : null);
 
-// Заявок на странице списка. Раньше выводились все разом (до 500), и с ростом
-// базы страница тяжелела, а до старых заявок приходилось долго листать
-const PER_PAGE = 25;
+// Какие заявки показывать по дате подачи. Страниц по 25 больше нет: для
+// аналитики список нужен целиком — за месяц, за период или за всё время.
+// У «Весь список» пустой код: без выбора адрес остаётся просто /tickets
+const RANGES = [
+  { code: 'month',  label: 'Месяц' },
+  { code: 'period', label: 'Период' },
+  { code: '',       label: 'Весь список' },
+];
 
-// Номера страниц под таблицей: первая, последняя и соседи текущей, остальное — «…».
-// [1, '…', 4, 5, 6, '…', 12]. Всегда семь кнопок, чтобы ряд не прыгал по ширине
-function pageList(page, pages) {
-  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
-  if (page <= 4) return [1, 2, 3, 4, 5, '…', pages];
-  if (page >= pages - 3) return [1, '…', pages - 4, pages - 3, pages - 2, pages - 1, pages];
-  return [1, '…', page - 1, page, page + 1, '…', pages];
-}
+// Границы месяца и периода — полночь по Москве. База хранит время в UTC, и заявка,
+// поданная 1-го числа в 01:00, иначе попала бы в прошлый месяц
+const MSK = 'Europe/Moscow';
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const monthLabel = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const ruDate = (d) => d.split('-').reverse().join('.');
+// Сегодня по Москве в виде ГГГГ-ММ-ДД (шведская локаль пишет даты именно так)
+const todayMsk = () => new Date().toLocaleDateString('sv-SE', { timeZone: MSK });
+
+// Месяц и даты из адреса — как их отдают <select> и <input type="date">.
+// Несуществующие даты (31 февраля) отбрасываем здесь, иначе pg падает на них ошибкой
+const monthParam = (v) => (/^20\d\d-(0[1-9]|1[0-2])$/.test(String(v ?? '')) ? v : null);
+const dateParam = (v) => {
+  if (!/^20\d\d-\d\d-\d\d$/.test(String(v ?? ''))) return null;
+  const d = new Date(v + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === v ? v : null;
+};
+
+const plural = (n, one, few, many) => {
+  const d = n % 10, dd = n % 100;
+  return d === 1 && dd !== 11 ? one : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? few : many;
+};
 
 // ----- Список заявок (с фильтрами)
 router.get('/', async (req, res) => {
@@ -49,6 +69,15 @@ router.get('/', async (req, res) => {
   // ?status=new&status=in_work. Один флажок приходит строкой, несколько — массивом
   const status = [].concat(req.query.status || [])
     .filter(code => STATUSES.some(s => s.code === code));
+
+  // Месяц без выбора — текущий. У периода любая граница может быть пустой:
+  // «с 1 сентября» без конца или «по 15 октября» без начала
+  const range = RANGES.some(r => r.code && r.code === req.query.range) ? req.query.range : '';
+  const today = todayMsk();
+  const month = range === 'month' ? (monthParam(req.query.month) || today.slice(0, 7)) : null;
+  let from = range === 'period' ? dateParam(req.query.from) : null;
+  let to   = range === 'period' ? dateParam(req.query.to) : null;
+  if (from && to && from > to) [from, to] = [to, from];
 
   // Условия отбора. Числа на флажках считаются тем же отбором, но без «своего»
   // условия: у флажка «В работе» — сколько заявок в работе при остальных
@@ -80,19 +109,25 @@ router.get('/', async (req, res) => {
       const pl = params.length;
       where.push(`(t.id = $${pn} OR t.comment ILIKE $${pl} OR u.name ILIKE $${pl})`);
     }
+    if (month) {
+      params.push(`${month}-01`);
+      const p = params.length;
+      where.push(`t.created_at >= $${p}::date::timestamp AT TIME ZONE '${MSK}'`,
+                 `t.created_at < ($${p}::date + interval '1 month') AT TIME ZONE '${MSK}'`);
+    }
+    if (from) {
+      params.push(from);
+      where.push(`t.created_at >= $${params.length}::date::timestamp AT TIME ZONE '${MSK}'`);
+    }
+    if (to) {
+      params.push(to);
+      where.push(`t.created_at < ($${params.length}::date + 1)::timestamp AT TIME ZONE '${MSK}'`);
+    }
     return { sqlWhere: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
   };
   const { sqlWhere, params } = buildWhere();
   const byStatus = buildWhere({ skipStatus: true });
   const noExec   = buildWhere({ skipUnassigned: true });
-
-  // Сколько всего по отбору — до выборки страницы: номер страницы из адреса
-  // может оказаться за концом списка (заявки удалили, отбор сузили)
-  const { n: total } = await db.one(`
-    SELECT COUNT(*)::int AS n FROM tickets t LEFT JOIN users u ON u.id = t.user_id ${sqlWhere}
-  `, params);
-  const pages = Math.max(1, Math.ceil(total / PER_PAGE));
-  const page  = Math.min(intParam(req.query.page) || 1, pages);
 
   const sql = `
     SELECT t.*, b.name AS building_name, r.number AS room_number,
@@ -108,10 +143,9 @@ router.get('/', async (req, res) => {
     LEFT JOIN users        ex ON ex.id = t.executor_id
     ${sqlWhere}
     ORDER BY t.created_at DESC, t.id DESC
-    LIMIT ${PER_PAGE} OFFSET ${(page - 1) * PER_PAGE}
   `;
 
-  const [tickets, buildings, groups, statusRows, unassignedRow] = await Promise.all([
+  const [tickets, buildings, groups, statusRows, unassignedRow, monthRows] = await Promise.all([
     db.many(sql, params),
     db.many('SELECT * FROM buildings ORDER BY name'),
     db.many('SELECT * FROM fault_groups ORDER BY id'),
@@ -119,33 +153,37 @@ router.get('/', async (req, res) => {
              ${byStatus.sqlWhere} GROUP BY t.status`, byStatus.params),
     db.one(`SELECT COUNT(*)::int AS n FROM tickets t LEFT JOIN users u ON u.id = t.user_id
             ${noExec.sqlWhere ? noExec.sqlWhere + ' AND' : 'WHERE'} t.executor_id IS NULL`, noExec.params),
+    db.many(`SELECT DISTINCT to_char(created_at AT TIME ZONE '${MSK}', 'YYYY-MM') AS m FROM tickets`),
   ]);
   const counts = Object.fromEntries(statusRows.map(r => [r.status, r.n]));
   counts.unassigned = unassignedRow.n;
+  const total = tickets.length;
 
-  // Ссылка на страницу с тем же отбором: берём параметры из адреса как есть,
-  // меняем только page. Первая страница — без page, адрес короче
-  const pageUrl = (n) => {
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(req.query)) {
-      if (k !== 'page') [].concat(v).forEach(x => typeof x === 'string' && x && qs.append(k, x));
-    }
-    if (n > 1) qs.set('page', n);
-    const s = qs.toString();
-    return '/tickets' + (s ? '?' + s : '');
-  };
-  const pager = {
-    page, pages, total,
-    from: total ? (page - 1) * PER_PAGE + 1 : 0,
-    to: (page - 1) * PER_PAGE + tickets.length,
-    items: pageList(page, pages).map(n => (n === '…' ? null : { n, url: pageUrl(n) })),
-    prev: page > 1 ? pageUrl(page - 1) : null,
-    next: page < pages ? pageUrl(page + 1) : null,
-  };
+  // В списке месяцев — те, где есть заявки, плюс текущий (в начале месяца он
+  // ещё пуст) и выбранный в адресе. Свежие сверху
+  const months = [...new Set([today.slice(0, 7), month, ...monthRows.map(r => r.m)])]
+    .filter(Boolean).sort().reverse()
+    .map(m => ({ code: m, label: monthLabel(m) }));
+
+  // Подпись под списком: «29 заявок за октябрь 2026»
+  const rangeNote = month ? `за ${monthLabel(month).toLowerCase()}`
+    : from && to ? `с ${ruDate(from)} по ${ruDate(to)}`
+    : from ? `с ${ruDate(from)}`
+    : to ? `по ${ruDate(to)}`
+    : 'за всё время';
 
   res.render('tickets/list', {
-    tickets, statuses: STATUSES, urgencies: URGENCIES, buildings, groups, counts, pager,
-    filters: { status, unassigned, building_id, group_id, urgency, q: search },
+    tickets, statuses: STATUSES, urgencies: URGENCIES, buildings, groups, counts, total,
+    ranges: RANGES, months,
+    summary: `${total} ${plural(total, 'заявка', 'заявки', 'заявок')} ${rangeNote}`,
+    filters: {
+      status, unassigned, building_id, group_id, urgency, q: search, range,
+      // Поля невыбранных вариантов (их скрывает CSS) заполнены заранее: переключился
+      // на «Период» — и сразу видно этот месяц по сегодня, а не пустой список
+      month: month || today.slice(0, 7),
+      from: range === 'period' ? from || '' : `${today.slice(0, 7)}-01`,
+      to:   range === 'period' ? to || '' : today,
+    },
   });
 });
 
