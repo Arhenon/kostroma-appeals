@@ -157,6 +157,21 @@
           </div>
 
           <label class="field">
+            <span class="field__label">Неисправность</span>
+            <select name="fault_type_id" data-dirty>
+              <% if (!t.fault_type_id) { %><option value="">— не указана —</option><% } %>
+              <% faultGroups.forEach(g => { %>
+                <optgroup label="<%= g.name %>">
+                  <% faultTypes.filter(ft => ft.group_id === g.id).forEach(ft => { %>
+                    <option value="<%= ft.id %>" <%= t.fault_type_id === ft.id ? 'selected' : '' %>><%= ft.name %></option>
+                  <% }) %>
+                </optgroup>
+              <% }) %>
+            </select>
+            <span class="hint">Группа меняется вместе с видом</span>
+          </label>
+
+          <label class="field">
             <span class="field__label">Исполнитель</span>
             <select name="executor_id" data-dirty>
               <option value="">— не назначен —</option>

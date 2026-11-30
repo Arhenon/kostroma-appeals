@@ -562,6 +562,16 @@ async function handleExecutorFeedback(ctx, user, type, ticketId, text) {
   }
   if (type === 'msg') {
     await q.insJournal(ticketId, 'executor', label, null, null, `Сообщение исполнителя: ${text}`);
+    // Админы с ролью «admin» в MAX получают сообщение сразу, а не только в истории заявки.
+    // Текст и имя — от человека, поэтому без разметки (см. submitTicket)
+    const admins = await db.many("SELECT max_id FROM users WHERE role = 'admin' AND id <> $1", [user.id]);
+    for (const a of admins) {
+      sendTo(a.max_id,
+        `💬 **Сообщение по заявке №${ticketId}**\n` +
+        `🔧 ${t.group_name || '—'} / ${t.type_name || '—'}\n` +
+        `👷 ${label}: ${text}`
+      ).catch(e => console.error(`Админу ${a.max_id} сообщение не ушло:`, e?.message || e));
+    }
     return replyAndClean(ctx, session, `💬 Сообщение по заявке №${ticketId} передано администратору.`, [backToMenu]);
   }
 }

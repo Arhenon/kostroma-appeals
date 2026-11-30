@@ -61,6 +61,7 @@ const plural = (n, one, few, many) => {
 router.get('/', async (req, res) => {
   const building_id = intParam(req.query.building_id);
   const group_id    = intParam(req.query.group_id);
+  const executor_id = intParam(req.query.executor_id);
   const urgency     = URGENCIES.some(u => u.code === req.query.urgency) ? req.query.urgency : null;
   const search      = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
   const unassigned  = req.query.unassigned === '1';
@@ -97,6 +98,10 @@ router.get('/', async (req, res) => {
     if (group_id) {
       params.push(group_id);
       where.push(`t.fault_group_id = $${params.length}`);
+    }
+    if (executor_id) {
+      params.push(executor_id);
+      where.push(`t.executor_id = $${params.length}`);
     }
     if (urgency) {
       params.push(urgency);
@@ -145,10 +150,14 @@ router.get('/', async (req, res) => {
     ORDER BY t.created_at DESC, t.id DESC
   `;
 
-  const [tickets, buildings, groups, statusRows, unassignedRow, monthRows] = await Promise.all([
+  const [tickets, buildings, groups, executors, statusRows, unassignedRow, monthRows] = await Promise.all([
     db.many(sql, params),
     db.many('SELECT * FROM buildings ORDER BY name'),
     db.many('SELECT * FROM fault_groups ORDER BY id'),
+    // Бывшие исполнители тоже в списке: их заявки должны находиться
+    db.many(`SELECT u.id, u.name, u.max_id FROM users u
+             WHERE u.role IN ('executor', 'admin') OR EXISTS (SELECT 1 FROM tickets t WHERE t.executor_id = u.id)
+             ORDER BY u.name`),
     db.many(`SELECT t.status, COUNT(*)::int AS n FROM tickets t LEFT JOIN users u ON u.id = t.user_id
              ${byStatus.sqlWhere} GROUP BY t.status`, byStatus.params),
     db.one(`SELECT COUNT(*)::int AS n FROM tickets t LEFT JOIN users u ON u.id = t.user_id
@@ -173,11 +182,11 @@ router.get('/', async (req, res) => {
     : 'за всё время';
 
   res.render('tickets/list', {
-    tickets, statuses: STATUSES, urgencies: URGENCIES, buildings, groups, counts, total,
+    tickets, statuses: STATUSES, urgencies: URGENCIES, buildings, groups, executors, counts, total,
     ranges: RANGES, months,
     summary: `${total} ${plural(total, 'заявка', 'заявки', 'заявок')} ${rangeNote}`,
     filters: {
-      status, unassigned, building_id, group_id, urgency, q: search, range,
+      status, unassigned, building_id, group_id, executor_id, urgency, q: search, range,
       // Поля невыбранных вариантов (их скрывает CSS) заполнены заранее: переключился
       // на «Период» — и сразу видно этот месяц по сегодня, а не пустой список
       month: month || today.slice(0, 7),
@@ -209,7 +218,7 @@ router.get('/:id', async (req, res) => {
 
   if (!t) return res.status(404).send('Заявка не найдена');
 
-  const [journal, children, executors, possibleParents] = await Promise.all([
+  const [journal, children, executors, possibleParents, faultGroups, faultTypes] = await Promise.all([
     db.many('SELECT * FROM ticket_journal WHERE ticket_id = $1 ORDER BY id ASC', [id]),
 
     db.many(`
@@ -241,10 +250,13 @@ router.get('/:id', async (req, res) => {
       ORDER BY t.id DESC
       LIMIT 100
     `, [id]),
+
+    db.many('SELECT * FROM fault_groups ORDER BY id'),
+    db.many('SELECT id, group_id, name FROM fault_types ORDER BY id'),
   ]);
 
   res.render('tickets/show', {
-    t, journal, children, executors, possibleParents,
+    t, journal, children, executors, possibleParents, faultGroups, faultTypes,
     statuses: STATUSES, urgencies: URGENCIES,
   });
 });
@@ -256,7 +268,7 @@ router.post('/:id/update', async (req, res) => {
   const t  = await db.one('SELECT * FROM tickets WHERE id = $1', [id]);
   if (!t) return res.status(404).send('Заявка не найдена');
 
-  const { status, urgency, executor_id, parent_id, comment_add } = req.body;
+  const { status, urgency, executor_id, parent_id, fault_type_id, comment_add } = req.body;
   const adminLabel = req.session.admin?.login || 'admin';
 
   const setClauses = [];
@@ -282,6 +294,20 @@ router.post('/:id/update', async (req, res) => {
     if (newEx !== t.executor_id) {
       params.push(newEx); setClauses.push(`executor_id = $${params.length}`);
       executorChanged = true; newExecutorId = newEx;
+    }
+  }
+  // Вид неисправности выбирается вместе с группой: группа берётся из вида,
+  // чтобы в заявке не оказалось вида из чужой группы
+  let newFault = null;
+  if (intParam(fault_type_id) && intParam(fault_type_id) !== t.fault_type_id) {
+    newFault = await db.one(`
+      SELECT ft.id, ft.group_id, ft.name, fg.name AS group_name
+      FROM fault_types ft JOIN fault_groups fg ON fg.id = ft.group_id
+      WHERE ft.id = $1`, [intParam(fault_type_id)]);
+    if (newFault) {
+      params.push(newFault.id); setClauses.push(`fault_type_id = $${params.length}`);
+      params.push(newFault.group_id); setClauses.push(`fault_group_id = $${params.length}`);
+      done.push(`неисправность «${newFault.group_name} · ${newFault.name}»`);
     }
   }
   if (parent_id !== undefined) {
@@ -317,6 +343,10 @@ router.post('/:id/update', async (req, res) => {
       await insJournal(k.id, adminLabel, k.status, newStatus, `Каскад от родительской заявки №${id}`);
       notifyAuthorStatusChange(k.id).catch(console.error);
     }
+  }
+  if (newFault) {
+    await insJournal(id, adminLabel, null, null,
+      `Неисправность изменена: ${newFault.group_name} · ${newFault.name}`);
   }
   if (executorChanged) {
     // В истории — имя, а не id: «Назначен исполнитель (id=5)» никому ничего не говорил

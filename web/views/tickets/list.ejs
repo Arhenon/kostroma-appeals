@@ -16,7 +16,7 @@
     : u === 'high'
       ? '<span class="urg urg--high"><svg class="icon" aria-hidden="true"><use href="#i-flag"></use></svg>Высокая</span>'
       : '';
-  const extraFilters = [filters.building_id, filters.group_id, filters.urgency].filter(Boolean).length;
+  const extraFilters = [filters.building_id, filters.group_id, filters.executor_id, filters.urgency].filter(Boolean).length;
 %>
 
 <div class="pagehead">
@@ -74,7 +74,7 @@
       <input type="search" name="q" value="<%= filters.q || '' %>" placeholder="Номер, текст или автор" aria-label="Поиск" />
     </label>
     <button type="button" class="btn btn-icon filterbtn <%= extraFilters ? 'is-on' : '' %>"
-            data-sheet-open="tk-sheet" aria-label="Корпус, группа, срочность" title="Корпус, группа, срочность">
+            data-sheet-open="tk-sheet" aria-label="Корпус, группа, исполнитель, срочность" title="Корпус, группа, исполнитель, срочность">
       <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
     </button>
 
@@ -103,6 +103,15 @@
           <option value="">Все группы</option>
           <% groups.forEach(g => { %>
             <option value="<%= g.id %>" <%= String(filters.group_id) === String(g.id) ? 'selected' : '' %>><%= g.name %></option>
+          <% }) %>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field__label">Исполнитель</span>
+        <select name="executor_id">
+          <option value="">Все исполнители</option>
+          <% executors.forEach(ex => { %>
+            <option value="<%= ex.id %>" <%= String(filters.executor_id) === String(ex.id) ? 'selected' : '' %>><%= ex.name || 'MAX ' + ex.max_id %></option>
           <% }) %>
         </select>
       </label>

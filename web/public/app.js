@@ -176,7 +176,7 @@
     };
     const filterBtn = $('.filterbtn', form);
     const markExtra = () => filterBtn?.classList.toggle('is-on',
-      ['building_id', 'group_id', 'urgency'].some(n => form.elements[n]?.value));
+      ['building_id', 'group_id', 'executor_id', 'urgency'].some(n => form.elements[n]?.value));
     const rangeSeg = $('.tk-range .seg', form);
     const rangeThumb = rangeSeg ? thumbify(rangeSeg, checkedOpt(rangeSeg)) : null;
 
@@ -471,7 +471,7 @@
     const urgThumb = thumbify(useg, checkedOpt(useg));
     const fire = createFire(useg, urgThumb.thumb);
 
-    // «Сохранить» активна, только когда исполнитель или привязка правда изменились
+    // «Сохранить» активна, только когда неисправность, исполнитель или привязка правда изменились
     const saveBtn = $('[data-action="assign"]', tform);
     const dirtyEls = $$('[data-dirty]', tform);
     const saved = new Map(dirtyEls.map(el => [el, el.value]));
