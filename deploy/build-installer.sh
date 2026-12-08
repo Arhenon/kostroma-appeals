@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT=deploy/install-on-server.sh
-FILES=(index.js config.js package.json package-lock.json bot db web)
+FILES=(index.js config.js package.json package-lock.json bot core db web)
 
 for f in "${FILES[@]}"; do
   [ -e "$f" ] || { echo "Нет $f — запускай из проекта bot_support"; exit 1; }

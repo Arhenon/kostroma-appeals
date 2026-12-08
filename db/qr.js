@@ -1,19 +1,13 @@
 import crypto from 'crypto';
 import db from './index.js';
+import { newRoomCode, extractCode } from '../core/rooms.js';
 
-// Алфавит без похожих символов (0/O, 1/I/L) — код печатается на наклейке
-// и его должно быть можно продиктовать или ввести руками.
-const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+// Генерация и разбор кода аудитории живут в core/rooms.js (там на них тесты),
+// а здесь переэкспортированы, чтобы остальной код брал всё про QR из одного места
+export { newRoomCode, extractCode };
 
 // Сколько живёт ссылка на сканер, выданная ботом
 export const SCAN_TOKEN_TTL_MIN = 15;
-
-export function newRoomCode(len = 6) {
-  const bytes = crypto.randomBytes(len);
-  let out = '';
-  for (let i = 0; i < len; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
-  return out;
-}
 
 // Выдаёт аудитории новый уникальный код (старый QR после этого перестаёт работать)
 export async function assignRoomCode(roomId) {
@@ -34,16 +28,6 @@ export async function backfillRoomCodes() {
   const rooms = await db.many('SELECT id FROM rooms WHERE qr_code IS NULL');
   for (const r of rooms) await assignRoomCode(r.id);
   return rooms.length;
-}
-
-// Из наклейки прилетает полный URL (https://…/s/R7K2M9), из ручного ввода — сам код.
-// Берём последний сегмент пути и проверяем, что он похож на код аудитории.
-export function extractCode(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return null;
-  const tail = s.split(/[?#]/)[0].split('/').filter(Boolean).pop() || '';
-  const code = tail.toUpperCase();
-  return /^[A-Z0-9]{4,12}$/.test(code) ? code : null;
 }
 
 export const roomByCode = (code) => db.one(`

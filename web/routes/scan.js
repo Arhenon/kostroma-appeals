@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import crypto from 'crypto';
 import { createRequire } from 'module';
 import { getScanToken, markScanTokenUsed, roomByCode, extractCode } from '../../db/qr.js';
 import { applyScannedRoom } from '../../bot/bot.js';
 import botToken, { BOT_LINK, PUBLIC_URL, MINIAPP_ENABLED } from '../../config.js';
+import { InitDataValidator } from '../../core/InitDataValidator.js';
 
 const router = Router();
 const require = createRequire(import.meta.url);
@@ -15,71 +15,9 @@ export const PUBLIC_PATHS = ['/scan', '/s/', '/api/scan', '/vendor/'];
 // не похоже, отсекаем сразу — строка из адреса попадает в скрипт страницы.
 const isScanToken = (t) => typeof t === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(t);
 
-// Мини-апп MAX представляется строкой WebApp.initData, подписанной токеном бота
-// (схема dev.max.ru/docs/webapps/validation, как у Telegram): ключ —
-// HMAC-SHA256(«WebAppData», токен), подпись — HMAC-SHA256(ключ, поля без hash,
-// отсортированные по имени, «имя=значение» через перевод строки). Раньше страница слала
-// голый id из initDataUnsafe, и кто угодно мог POST-ом представиться любым
-// пользователем бота: сбить ему черновик заявки и слать сообщения от бота.
-const INIT_DATA_MAX_AGE_SEC = 24 * 60 * 60;
-const WEBAPP_KEY = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
-
-// Разбор как в примере из доки MAX: split по & и =, значение — decodeURIComponent
-// один раз. URLSearchParams здесь не годится: он превращает «+» в пробел.
-function parseLaunchParams(str) {
-  const out = [];
-  for (const part of str.split('&')) {
-    if (!part) continue;
-    const i = part.indexOf('=');
-    const k = i < 0 ? part : part.slice(0, i);
-    const raw = i < 0 ? '' : part.slice(i + 1);
-    let v;
-    try { v = decodeURIComponent(raw); } catch { return null; }
-    out.push([k, v]);
-  }
-  return out;
-}
-
-const hmac = (data) => crypto.createHmac('sha256', WEBAPP_KEY).update(data).digest();
-
-function verifyInitData(initData) {
-  if (typeof initData !== 'string' || !initData || initData.length > 8192) return null;
-  let str = initData.replace(/^#/, '');
-  // Если прислали весь фрагмент адреса (#WebAppData=…&WebAppPlatform=…), достаём
-  // из него сами параметры запуска — так их берёт пример из доки
-  if (/^WebAppData=/.test(str)) str = new URLSearchParams(str).get('WebAppData') || '';
-
-  const params = parseLaunchParams(str);
-  if (!params) return null;
-  const hashes = params.filter(([k]) => k === 'hash');
-  if (hashes.length !== 1 || !/^[0-9a-f]{64}$/i.test(hashes[0][1])) return null;
-  const given = Buffer.from(hashes[0][1], 'hex');
-  const rest = params.filter(([k]) => k !== 'hash');
-
-  // Сортировка по имени поля. В доке — localeCompare; для нынешних полей
-  // (auth_date, chat, ip, query_id, start_param, user) он совпадает с побайтовым
-  // порядком, но сверяем оба варианта, чтобы не зависеть от локали сервера
-  const byLocale = [...rest].sort((a, b) => a[0].localeCompare(b[0]));
-  const byCode   = [...rest].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const ok = [byLocale, byCode].some(list => crypto.timingSafeEqual(
-    hmac(list.map(([k, v]) => `${k}=${v}`).join('\n')), given));
-  if (!ok) return null;
-
-  const get = (key) => rest.find(([k]) => k === key)?.[1];
-
-  // Старые подписанные данные не принимаем. В доке auth_date в секундах;
-  // на случай миллисекунд (как в остальном API MAX) приводим
-  let authDate = Number(get('auth_date')) || 0;
-  if (authDate > 1e12) authDate = Math.floor(authDate / 1000);
-  if (!authDate || Date.now() / 1000 - authDate > INIT_DATA_MAX_AGE_SEC) return null;
-
-  try {
-    const id = JSON.parse(get('user') || 'null')?.id;
-    return id ? String(id) : null;
-  } catch {
-    return null;
-  }
-}
+// Мини-апп MAX представляется строкой WebApp.initData, подписанной токеном бота.
+// Подпись и свежесть данных проверяет core/InitDataValidator.js
+const initDataValidator = new InitDataValidator(botToken);
 
 // Страховка от долбёжки: не чаще раза в 3 секунды на пользователя
 const lastHit = new Map();
@@ -150,7 +88,7 @@ router.post('/api/scan', async (req, res, next) => {
       maxId = row.max_id;
       markScanTokenUsed(req.body.token).catch(() => {});
     } else if (req.body?.initData) {
-      maxId = verifyInitData(req.body.initData);
+      maxId = initDataValidator.verify(req.body.initData);
       if (!maxId) {
         console.warn('Сканер: подпись initData мини-аппа не сошлась или данные устарели');
         return res.status(401).json({ ok: false, error: 'bad_signature' });

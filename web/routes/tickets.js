@@ -1,138 +1,17 @@
 import { Router } from 'express';
 import db from '../../db/index.js';
 import { notifyAuthorStatusChange, notifyExecutorNewTicket } from '../../bot/bot.js';
+import { TicketFilter, STATUSES, URGENCIES, RANGES, MSK, intParam } from '../../core/TicketFilter.js';
 
 const router = Router();
 
-const STATUSES = [
-  { code: 'new',       label: 'Новая' },
-  { code: 'reviewed',  label: 'Рассмотрена' },
-  { code: 'in_work',   label: 'В работе' },
-  { code: 'postponed', label: 'Отложена' },
-  { code: 'done',      label: 'Выполнена' },
-  { code: 'rejected',  label: 'Отклонена' },
-];
-
-const URGENCIES = [
-  { code: 'low',      label: 'Низкая' },
-  { code: 'normal',   label: 'Обычная' },
-  { code: 'high',     label: 'Высокая' },
-  { code: 'critical', label: 'Срочно' },
-];
-
-// Числовой параметр из адреса. Мусор («abc», «1;drop») превращаем в null, а не
-// отдаём в SQL: pg падал на нём ошибкой, которая уходила на страницу
-const intParam = (v) => (/^\d{1,9}$/.test(String(v ?? '')) ? parseInt(v, 10) : null);
-
-// Какие заявки показывать по дате подачи. Страниц по 25 больше нет: для
-// аналитики список нужен целиком — за месяц, за период или за всё время.
-// У «Весь список» пустой код: без выбора адрес остаётся просто /tickets
-const RANGES = [
-  { code: 'month',  label: 'Месяц' },
-  { code: 'period', label: 'Период' },
-  { code: '',       label: 'Весь список' },
-];
-
-// Границы месяца и периода — полночь по Москве. База хранит время в UTC, и заявка,
-// поданная 1-го числа в 01:00, иначе попала бы в прошлый месяц
-const MSK = 'Europe/Moscow';
-const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
-  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-const monthLabel = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
-const ruDate = (d) => d.split('-').reverse().join('.');
-// Сегодня по Москве в виде ГГГГ-ММ-ДД (шведская локаль пишет даты именно так)
-const todayMsk = () => new Date().toLocaleDateString('sv-SE', { timeZone: MSK });
-
-// Месяц и даты из адреса — как их отдают <select> и <input type="date">.
-// Несуществующие даты (31 февраля) отбрасываем здесь, иначе pg падает на них ошибкой
-const monthParam = (v) => (/^20\d\d-(0[1-9]|1[0-2])$/.test(String(v ?? '')) ? v : null);
-const dateParam = (v) => {
-  if (!/^20\d\d-\d\d-\d\d$/.test(String(v ?? ''))) return null;
-  const d = new Date(v + 'T00:00:00Z');
-  return !isNaN(d) && d.toISOString().slice(0, 10) === v ? v : null;
-};
-
-const plural = (n, one, few, many) => {
-  const d = n % 10, dd = n % 100;
-  return d === 1 && dd !== 11 ? one : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? few : many;
-};
-
 // ----- Список заявок (с фильтрами)
+// Разбор адреса и условие отбора — в core/TicketFilter.js
 router.get('/', async (req, res) => {
-  const building_id = intParam(req.query.building_id);
-  const group_id    = intParam(req.query.group_id);
-  const executor_id = intParam(req.query.executor_id);
-  const urgency     = URGENCIES.some(u => u.code === req.query.urgency) ? req.query.urgency : null;
-  const search      = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
-  const unassigned  = req.query.unassigned === '1';
-
-  // Статусы отмечаются флажками, и в адресе их может быть несколько:
-  // ?status=new&status=in_work. Один флажок приходит строкой, несколько — массивом
-  const status = [].concat(req.query.status || [])
-    .filter(code => STATUSES.some(s => s.code === code));
-
-  // Месяц без выбора — текущий. У периода любая граница может быть пустой:
-  // «с 1 сентября» без конца или «по 15 октября» без начала
-  const range = RANGES.some(r => r.code && r.code === req.query.range) ? req.query.range : '';
-  const today = todayMsk();
-  const month = range === 'month' ? (monthParam(req.query.month) || today.slice(0, 7)) : null;
-  let from = range === 'period' ? dateParam(req.query.from) : null;
-  let to   = range === 'period' ? dateParam(req.query.to) : null;
-  if (from && to && from > to) [from, to] = [to, from];
-
-  // Условия отбора. Числа на флажках считаются тем же отбором, но без «своего»
-  // условия: у флажка «В работе» — сколько заявок в работе при остальных
-  // фильтрах, отмечен он сейчас или нет
-  const buildWhere = ({ skipStatus = false, skipUnassigned = false } = {}) => {
-    const where  = [];
-    const params = [];
-    if (status.length && !skipStatus) {
-      params.push(status);
-      where.push(`t.status = ANY($${params.length})`);
-    }
-    if (unassigned && !skipUnassigned) where.push('t.executor_id IS NULL');
-    if (building_id) {
-      params.push(building_id);
-      where.push(`t.building_id = $${params.length}`);
-    }
-    if (group_id) {
-      params.push(group_id);
-      where.push(`t.fault_group_id = $${params.length}`);
-    }
-    if (executor_id) {
-      params.push(executor_id);
-      where.push(`t.executor_id = $${params.length}`);
-    }
-    if (urgency) {
-      params.push(urgency);
-      where.push(`t.urgency = $${params.length}`);
-    }
-    if (search) {
-      params.push(intParam(search) ?? -1);
-      const pn = params.length;
-      params.push(`%${search}%`);
-      const pl = params.length;
-      where.push(`(t.id = $${pn} OR t.comment ILIKE $${pl} OR u.name ILIKE $${pl})`);
-    }
-    if (month) {
-      params.push(`${month}-01`);
-      const p = params.length;
-      where.push(`t.created_at >= $${p}::date::timestamp AT TIME ZONE '${MSK}'`,
-                 `t.created_at < ($${p}::date + interval '1 month') AT TIME ZONE '${MSK}'`);
-    }
-    if (from) {
-      params.push(from);
-      where.push(`t.created_at >= $${params.length}::date::timestamp AT TIME ZONE '${MSK}'`);
-    }
-    if (to) {
-      params.push(to);
-      where.push(`t.created_at < ($${params.length}::date + 1)::timestamp AT TIME ZONE '${MSK}'`);
-    }
-    return { sqlWhere: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
-  };
-  const { sqlWhere, params } = buildWhere();
-  const byStatus = buildWhere({ skipStatus: true });
-  const noExec   = buildWhere({ skipUnassigned: true });
+  const filter = TicketFilter.fromQuery(req.query);
+  const { sqlWhere, params } = filter.where();
+  const byStatus = filter.where({ skipStatus: true });
+  const noExec   = filter.where({ skipUnassigned: true });
 
   const sql = `
     SELECT t.*, b.name AS building_name, r.number AS room_number,
@@ -168,31 +47,12 @@ router.get('/', async (req, res) => {
   counts.unassigned = unassignedRow.n;
   const total = tickets.length;
 
-  // В списке месяцев — те, где есть заявки, плюс текущий (в начале месяца он
-  // ещё пуст) и выбранный в адресе. Свежие сверху
-  const months = [...new Set([today.slice(0, 7), month, ...monthRows.map(r => r.m)])]
-    .filter(Boolean).sort().reverse()
-    .map(m => ({ code: m, label: monthLabel(m) }));
-
-  // Подпись под списком: «29 заявок за октябрь 2026»
-  const rangeNote = month ? `за ${monthLabel(month).toLowerCase()}`
-    : from && to ? `с ${ruDate(from)} по ${ruDate(to)}`
-    : from ? `с ${ruDate(from)}`
-    : to ? `по ${ruDate(to)}`
-    : 'за всё время';
-
   res.render('tickets/list', {
     tickets, statuses: STATUSES, urgencies: URGENCIES, buildings, groups, executors, counts, total,
-    ranges: RANGES, months,
-    summary: `${total} ${plural(total, 'заявка', 'заявки', 'заявок')} ${rangeNote}`,
-    filters: {
-      status, unassigned, building_id, group_id, executor_id, urgency, q: search, range,
-      // Поля невыбранных вариантов (их скрывает CSS) заполнены заранее: переключился
-      // на «Период» — и сразу видно этот месяц по сегодня, а не пустой список
-      month: month || today.slice(0, 7),
-      from: range === 'period' ? from || '' : `${today.slice(0, 7)}-01`,
-      to:   range === 'period' ? to || '' : today,
-    },
+    ranges: RANGES,
+    months: filter.monthOptions(monthRows.map(r => r.m)),
+    summary: filter.summary(total),
+    filters: filter.formValues(),
   });
 });
 

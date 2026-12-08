@@ -2,6 +2,9 @@ import { Bot, Keyboard } from '@maxhub/max-bot-api';
 import botToken, { PUBLIC_URL, MINIAPP_ENABLED } from '../config.js';
 import db from '../db/index.js';
 import { createScanToken, roomByCode, extractCode, SCAN_TOKEN_TTL_MIN } from '../db/qr.js';
+import { roomLabels } from '../core/rooms.js';
+import { ExecutorAssigner } from '../core/ExecutorAssigner.js';
+import { TicketWorkflow, STATUS_LABEL, actorLabel } from '../core/TicketWorkflow.js';
 
 const bot = new Bot(botToken);
 export default bot;
@@ -147,21 +150,25 @@ const q = {
   `, [status, ticketId]),
 };
 
+// =================== Бизнес-логика ===================
+
+// Правила смены статуса исполнителем и автоназначения живут в core/ — там они
+// не зависят от MAX и базы и покрыты юнит-тестами. Сюда им передаются запросы q
+// и функции уведомлений.
+const workflow = new TicketWorkflow({
+  repo: q,
+  notifyAuthor: (ticketId) => notifyAuthorStatusChange(ticketId),
+});
+const assigner = new ExecutorAssigner({
+  repo: q,
+  onAssigned: (ticketId) => notifyExecutorNewTicket(ticketId),
+});
+
 // =================== Вспомогательные ===================
 
-const STATUS_LABEL = {
-  new: '🆕 Новая', reviewed: '👀 Рассмотрена', in_work: '🔧 В работе',
-  done: '✅ Выполнена', rejected: '❌ Отклонена', postponed: '⏸️ Отложена',
-};
 const URGENCY_LABEL = {
   low: 'низкая', normal: 'обычная', high: 'высокая', critical: 'срочно',
 };
-
-// Статусы, которые исполнитель вправе выставить сам, не дожидаясь админа.
-// 'new' в списке нет: вернуть заявку в необработанные может только панель.
-// 'postponed' тоже нет — отложение всегда идёт через кнопку «Отложить (причина)»
-// на карточке заявки, чтобы в журнале осталось объяснение, а не голый статус.
-const EXEC_STATUSES = ['reviewed', 'in_work', 'done', 'rejected'];
 
 async function ensureUser(ctx) {
   const maxId = String(ctx.user.user_id);
@@ -328,24 +335,9 @@ async function floorsKeyboard(buildingId) {
   return Keyboard.inlineKeyboard(rows);
 }
 
-// Номера аудиторий не уникальны, и на этаже спокойно бывает два «Санузла».
-// Одинаковые кнопки человек различить не может, поэтому дубли подписываем
-// типом помещения, а если и он совпал — внутренним номером записи.
-function roomLabels(rooms) {
-  const count = (arr, key) => arr.reduce((m, v) => m.set(key(v), (m.get(key(v)) || 0) + 1), new Map());
-  const byNumber = count(rooms, r => r.number);
-  // Тип не приписываем, когда он повторяет сам номер («Санузел» / «Санузел»)
-  // или его нет — такие кнопки разведёт следующий проход по id.
-  const useType = (r) => r.room_type_name && r.room_type_name !== r.number;
-  const first = rooms.map(r => byNumber.get(r.number) === 1 || !useType(r)
-    ? r.number
-    : `${r.number} · ${r.room_type_name}`);
-  const byLabel = count(first, l => l);
-  return new Map(rooms.map((r, i) => [r.id, byLabel.get(first[i]) === 1 ? first[i] : `${first[i]} #${r.id}`]));
-}
-
 async function roomsKeyboard(buildingId, floor) {
   const rooms = await q.roomsOf(buildingId, floor);
+  // Одноимённые аудитории на этаже подписываются типом или номером записи (core/rooms.js)
   const labels = roomLabels(rooms);
   // Подписанные кнопки длиннее — тогда кладём по две в ряд, иначе текст режется
   const perRow = [...labels.values()].some(l => l.length > 12) ? 2 : 3;
@@ -408,10 +400,10 @@ function executorTicketKeyboard(ticketId) {
   ]);
 }
 
-// Статусы, которые ставятся одной кнопкой. Отложение сюда не входит — см. EXEC_STATUSES.
+// Статусы, которые ставятся одной кнопкой. Отложение сюда не входит — см. EXEC_STATUSES
+// в core/TicketWorkflow.js.
 function executorStatusKeyboard(ticketId, current) {
-  const rows = EXEC_STATUSES
-    .filter(code => code !== current)
+  const rows = TicketWorkflow.executorChoices(current)
     .map(code => [Keyboard.button.callback(STATUS_LABEL[code], `exec_set_${code}_${ticketId}`)]);
   rows.push([Keyboard.button.callback('⬅️ К заявке', `exec_show_${ticketId}`)]);
   return Keyboard.inlineKeyboard(rows);
@@ -541,27 +533,25 @@ bot.on('message_created', async (ctx) => {
 
 async function handleExecutorFeedback(ctx, user, type, ticketId, text) {
   const session = getSession(ctx.user.user_id);
-  const t = await q.ticketById(ticketId);
-  if (!t || t.executor_id !== user.id) {
-    return replyAndClean(ctx, session, 'Заявка не найдена или не закреплена за вами.', [backToMenu]);
-  }
+  const notYours = () =>
+    replyAndClean(ctx, session, 'Заявка не найдена или не закреплена за вами.', [backToMenu]);
 
-  const label = user.name || user.max_id;
-
+  // Проверку, что заявка его, запись в журнал и уведомление автору делает TicketWorkflow
   if (type === 'donec') {
-    await q.setStatus('done', ticketId);
-    await q.insJournal(ticketId, 'executor', label, t.status, 'done', `Отчёт исполнителя: ${text}`);
-    notifyAuthorStatusChange(ticketId).catch(() => {});
+    const r = await workflow.executorSetStatus(user, ticketId, 'done', `Отчёт исполнителя: ${text}`);
+    if (!r.ok) return notYours();
     return replyAndClean(ctx, session, `✅ Заявка №${ticketId} выполнена с отчётом.`, [backToMenu]);
   }
   if (type === 'pause') {
-    await q.setStatus('postponed', ticketId);
-    await q.insJournal(ticketId, 'executor', label, t.status, 'postponed', `Причина отложения: ${text}`);
-    notifyAuthorStatusChange(ticketId).catch(() => {});
+    const r = await workflow.executorSetStatus(user, ticketId, 'postponed', `Причина отложения: ${text}`);
+    if (!r.ok) return notYours();
     return replyAndClean(ctx, session, `⏸️ Заявка №${ticketId} отложена.`, [backToMenu]);
   }
   if (type === 'msg') {
-    await q.insJournal(ticketId, 'executor', label, null, null, `Сообщение исполнителя: ${text}`);
+    const r = await workflow.executorMessage(user, ticketId, text);
+    if (!r.ok) return notYours();
+    const t = r.ticket;
+    const label = actorLabel(user);
     // Админы с ролью «admin» в MAX получают сообщение сразу, а не только в истории заявки.
     // Текст и имя — от человека, поэтому без разметки (см. submitTicket)
     const admins = await db.many("SELECT max_id FROM users WHERE role = 'admin' AND id <> $1", [user.id]);
@@ -603,7 +593,8 @@ async function submitTicket(ctx, comment) {
 
   // Исполнитель подбирается по виду или группе неисправности прямо здесь и
   // получает заявку в MAX — админу не нужно назначать его руками.
-  const executor = await autoAssignExecutor(ticketId, session.fault_group_id, session.fault_type_id);
+  // Порядок выбора — в core/ExecutorAssigner.js
+  const executor = await assigner.assign(ticketId, session.fault_group_id, session.fault_type_id);
 
   const preview = formatTicketPreview(session);
   resetSession(ctx.user.user_id);
@@ -790,10 +781,10 @@ bot.on('message_callback', async (ctx) => {
 
   if (payload?.startsWith('exec_show_')) {
     const id = parseInt(payload.replace('exec_show_', ''), 10);
-    const t = await q.ticketById(id);
     // Как и у остальных exec_-кнопок: карточку с комментарием и автором видит
     // только назначенный исполнитель, а не любой, кто подставит номер заявки
-    if (!t || t.executor_id !== user.id) {
+    const t = await workflow.ticketOf(user, id);
+    if (!t) {
       return replyAndClean(ctx, session, 'Заявка не найдена или не закреплена за вами.', [backToMenu]);
     }
     const txt =
@@ -808,29 +799,23 @@ bot.on('message_callback', async (ctx) => {
 
   if (payload?.startsWith('exec_take_')) {
     const id = parseInt(payload.replace('exec_take_', ''), 10);
-    const t = await q.ticketById(id);
-    if (!t || t.executor_id !== user.id) return;
-    await q.setStatus('in_work', id);
-    await q.insJournal(id, 'executor', user.name || user.max_id, t.status, 'in_work', 'Исполнитель взял в работу');
-    notifyAuthorStatusChange(id).catch(() => {});
+    const r = await workflow.executorSetStatus(user, id, 'in_work', 'Исполнитель взял в работу');
+    if (!r.ok) return;
     return replyAndClean(ctx, session, `🔧 Заявка №${id} переведена в работу.`, [backToMenu]);
   }
 
   if (payload?.startsWith('exec_done_')) {
     const id = parseInt(payload.replace('exec_done_', ''), 10);
-    const t = await q.ticketById(id);
-    if (!t || t.executor_id !== user.id) return;
-    await q.setStatus('done', id);
-    await q.insJournal(id, 'executor', user.name || user.max_id, t.status, 'done', 'Исполнитель отметил выполнение');
-    notifyAuthorStatusChange(id).catch(() => {});
+    const r = await workflow.executorSetStatus(user, id, 'done', 'Исполнитель отметил выполнение');
+    if (!r.ok) return;
     return replyAndClean(ctx, session, `✅ Заявка №${id} отмечена выполненной.`, [backToMenu]);
   }
 
   // --- Смена статуса исполнителем ---
   if (payload?.startsWith('exec_status_')) {
     const id = parseInt(payload.replace('exec_status_', ''), 10);
-    const t = await q.ticketById(id);
-    if (!t || t.executor_id !== user.id) {
+    const t = await workflow.ticketOf(user, id);
+    if (!t) {
       return replyAndClean(ctx, session, 'Заявка не найдена или не закреплена за вами.', [backToMenu]);
     }
     return replyAndClean(ctx, session,
@@ -839,26 +824,19 @@ bot.on('message_callback', async (ctx) => {
   }
 
   if (payload?.startsWith('exec_set_')) {
-    // Код статуса сам содержит подчёркивание (in_work), поэтому отрезаем
-    // только хвостовой номер заявки, а не делим payload по всем '_'.
-    const m = payload.slice('exec_set_'.length).match(/^(.+)_(\d+)$/);
-    if (!m || !EXEC_STATUSES.includes(m[1])) return;
-    const status = m[1];
-    const id     = parseInt(m[2], 10);
+    const parsed = TicketWorkflow.parseSetStatusPayload(payload);
+    if (!parsed) return;
+    const { status, ticketId: id } = parsed;
 
-    const t = await q.ticketById(id);
-    if (!t || t.executor_id !== user.id) {
-      return replyAndClean(ctx, session, 'Заявка не найдена или не закреплена за вами.', [backToMenu]);
-    }
-    if (t.status === status) {
+    const r = await workflow.executorSetStatus(user, id, status, 'Исполнитель сменил статус',
+      { rejectSame: true });
+    if (r.error === 'same_status') {
       return replyAndClean(ctx, session,
         `Статус заявки №${id} и так «${STATUS_LABEL[status]}».`, [executorTicketKeyboard(id)]);
     }
-
-    await q.setStatus(status, id);
-    await q.insJournal(id, 'executor', user.name || user.max_id, t.status, status,
-      'Исполнитель сменил статус');
-    notifyAuthorStatusChange(id).catch(() => {});
+    if (!r.ok) {
+      return replyAndClean(ctx, session, 'Заявка не найдена или не закреплена за вами.', [backToMenu]);
+    }
     return replyAndClean(ctx, session,
       `${STATUS_LABEL[status]} — заявка №${id} обновлена, заявитель уведомлён.`, [backToMenu]);
   }
@@ -871,8 +849,8 @@ bot.on('message_callback', async (ctx) => {
   ]) {
     if (payload?.startsWith(prefix)) {
       const id = parseInt(payload.replace(prefix, ''), 10);
-      const t = await q.ticketById(id);
-      if (!t || t.executor_id !== user.id) {
+      const t = await workflow.ticketOf(user, id);
+      if (!t) {
         return replyAndClean(ctx, session, 'Заявка не найдена или не закреплена за вами.', [backToMenu]);
       }
       session.exec_action = { type, ticket_id: id };
@@ -1015,38 +993,6 @@ export async function notifyAuthorStatusChange(ticketId) {
     `🔔 Заявка **№${t.id}** — статус: ${STATUS_LABEL[t.status] || t.status}\n` +
     `🔧 ${t.group_name || '—'} / ${t.type_name || '—'}`;
   sendTo(t.author_max_id, text).catch(() => {});
-}
-
-// Выбирает исполнителя заявки, проставляет его и шлёт уведомление в MAX.
-// Порядок один для всех заявок:
-//   1) исполнитель вида неисправности (Справочники → Виды неисправностей);
-//   2) если у вида он не указан — исполнитель, закреплённый за группой
-//      неисправности (Пользователи → Группы); если их несколько — наименее загруженный;
-//   3) нет ни там, ни там — заявка остаётся новой без исполнителя.
-// Раньше группа шла первой, и заявки по видам с указанным исполнителем всё равно
-// уходили на группу: в группах людей не убирали, а более точная настройка вида
-// не срабатывала. Вид — частный случай группы, поэтому он и главнее.
-// Возвращает исполнителя или null — тогда заявку распределит администратор.
-async function autoAssignExecutor(ticketId, groupId, typeId) {
-  let executor = null;
-  let reason = '';
-  if (typeId) {
-    executor = await q.executorForType(typeId);
-    reason = 'по виду неисправности';
-  }
-  if (!executor && groupId) {
-    [executor] = await q.executorsForGroup(groupId);
-    reason = 'по группе';
-  }
-  if (!executor) return null;
-
-  await q.setExecutor(executor.id, ticketId);
-  await q.insJournal(ticketId, 'system', 'автоназначение', null, null,
-    `Исполнитель назначен ${reason}: ${executor.name || executor.max_id}`);
-  // Не ждём отправки: недоступный MAX не должен ронять создание заявки —
-  // назначение уже в базе, исполнитель увидит заявку в своём списке.
-  notifyExecutorNewTicket(ticketId).catch(e => console.error('Уведомление исполнителю не ушло:', e?.message || e));
-  return executor;
 }
 
 export async function notifyExecutorNewTicket(ticketId) {
