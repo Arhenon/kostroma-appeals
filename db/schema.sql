@@ -1,154 +1,217 @@
--- =================== Справочники ===================
+-- Схема системы обращений граждан Костромской области.
+-- Идемпотентна: CREATE TABLE IF NOT EXISTS + CREATE INDEX IF NOT EXISTS.
+-- Все отметки времени — TIMESTAMPTZ; приложение считает даты по Europe/Moscow.
 
-CREATE TABLE IF NOT EXISTS buildings (
-  id          SERIAL PRIMARY KEY,
-  name        TEXT NOT NULL UNIQUE,
-  floors_cnt  INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS room_types (
-  id    SERIAL PRIMARY KEY,
-  name  TEXT NOT NULL UNIQUE
-);
-
-CREATE TABLE IF NOT EXISTS rooms (
-  id           SERIAL PRIMARY KEY,
-  building_id  INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
-  floor        INTEGER NOT NULL,
-  room_type_id INTEGER REFERENCES room_types(id) ON DELETE SET NULL,
-  -- Номер намеренно НЕ уникален: в одном корпусе на разных этажах бывают
-  -- одноимённые помещения («Санузел», «Серверная»), и админ должен иметь
-  -- возможность завести их все. Различаются они id и своим QR-кодом.
-  number       TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS equipment_types (
-  id    SERIAL PRIMARY KEY,
-  name  TEXT NOT NULL UNIQUE
-);
-
-CREATE TABLE IF NOT EXISTS equipment (
-  id          SERIAL PRIMARY KEY,
-  type_id     INTEGER NOT NULL REFERENCES equipment_types(id) ON DELETE CASCADE,
-  inv_number  TEXT,
-  room_id     INTEGER REFERENCES rooms(id) ON DELETE SET NULL
-);
-
-CREATE TABLE IF NOT EXISTS fault_groups (
-  id    SERIAL PRIMARY KEY,
-  name  TEXT NOT NULL UNIQUE
-);
-
-CREATE TABLE IF NOT EXISTS fault_types (
-  id            SERIAL PRIMARY KEY,
-  group_id      INTEGER NOT NULL REFERENCES fault_groups(id) ON DELETE CASCADE,
-  name          TEXT NOT NULL,
-  room_type_id  INTEGER REFERENCES room_types(id) ON DELETE SET NULL
-);
-
--- =================== Пользователи бота ===================
+-- =================== Пользователи и веб-учётки ===================
 
 CREATE TABLE IF NOT EXISTS users (
+  id               SERIAL PRIMARY KEY,
+  -- NULL допустим только для первичного администратора, пока не известен MAX ID.
+  max_id           TEXT UNIQUE,
+  max_username     TEXT,
+  name             TEXT,
+  role             TEXT NOT NULL DEFAULT 'citizen'
+                   CHECK (role IN ('citizen', 'moderator', 'executor', 'admin')),
+  is_blocked       BOOLEAN NOT NULL DEFAULT false,
+  role_assigned_at TIMESTAMPTZ,
+  role_assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  -- Профиль гражданина (US1-AC3)
+  full_name        TEXT,
+  address          TEXT,
+  phone            TEXT,
+  email            TEXT,
+  consent_at       TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_users_max_username ON users(max_username);
+
+CREATE TABLE IF NOT EXISTS web_accounts (
+  id                   SERIAL PRIMARY KEY,
+  user_id              INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  login                TEXT NOT NULL UNIQUE,
+  password_hash        TEXT NOT NULL,
+  -- Одноразовый пароль: пока true, доступны только /password и /logout (D15).
+  must_change_password BOOLEAN NOT NULL DEFAULT true,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =================== Справочники ===================
+
+CREATE TABLE IF NOT EXISTS categories (
+  id        SERIAL PRIMARY KEY,
+  name      TEXT NOT NULL UNIQUE,
+  sort      INTEGER NOT NULL DEFAULT 100,
+  is_active BOOLEAN NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS subcategories (
+  id          SERIAL PRIMARY KEY,
+  category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  sort        INTEGER NOT NULL DEFAULT 100,
+  is_active   BOOLEAN NOT NULL DEFAULT true,
+  UNIQUE (category_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_subcategories_category ON subcategories(category_id);
+
+-- Закрепление подкатегории за исполнителем. Открепление = is_active = false:
+-- строка остаётся историей (US6-AC5), поэтому вместо DELETE обновляем флаг.
+CREATE TABLE IF NOT EXISTS subcategory_executors (
+  subcategory_id INTEGER NOT NULL REFERENCES subcategories(id) ON DELETE CASCADE,
+  executor_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  is_active      BOOLEAN NOT NULL DEFAULT true,
+  assigned_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (subcategory_id, executor_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_subcat_executors_executor ON subcategory_executors(executor_id);
+
+-- =================== Обращения ===================
+
+CREATE TABLE IF NOT EXISTS appeals (
+  id                  SERIAL PRIMARY KEY,
+  reg_number          TEXT NOT NULL UNIQUE,
+  citizen_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  category_id         INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+  subcategory_id      INTEGER NOT NULL REFERENCES subcategories(id) ON DELETE RESTRICT,
+  description         TEXT NOT NULL
+                      CHECK (char_length(description) <= 2000),
+  address             TEXT,
+  event_at            TIMESTAMPTZ,
+  status              TEXT NOT NULL DEFAULT 'new'
+                      CHECK (status IN ('new', 'in_work', 'rejected', 'info_requested',
+                                        'answer_preparing', 'approved', 'answered',
+                                        'closed', 'forwarded')),
+  executor_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  accepted_at         TIMESTAMPTZ,
+  info_requested_by   TEXT CHECK (info_requested_by IN ('moderator', 'executor')),
+  reject_reason       TEXT,
+  deadline_at         TIMESTAMPTZ,
+  first_reaction_due_at TIMESTAMPTZ,
+  deadline_warned_at  TIMESTAMPTZ,
+  escalated_at        TIMESTAMPTZ,
+  answered_at         TIMESTAMPTZ,
+  closed_at           TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_appeals_status ON appeals(status);
+CREATE INDEX IF NOT EXISTS idx_appeals_executor ON appeals(executor_id);
+CREATE INDEX IF NOT EXISTS idx_appeals_citizen ON appeals(citizen_id);
+CREATE INDEX IF NOT EXISTS idx_appeals_created ON appeals(created_at);
+CREATE INDEX IF NOT EXISTS idx_appeals_deadline ON appeals(deadline_at);
+
+-- Счётчик регистрационных номеров по годам. Увеличение и чтение идут в одной
+-- транзакции с вставкой обращения, поэтому номера не пересекаются.
+CREATE TABLE IF NOT EXISTS appeal_counters (
+  year INTEGER PRIMARY KEY,
+  last INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS attachments (
+  id         SERIAL PRIMARY KEY,
+  owner_type TEXT NOT NULL CHECK (owner_type IN ('appeal', 'answer')),
+  owner_id   INTEGER NOT NULL,
+  kind       TEXT NOT NULL DEFAULT 'file' CHECK (kind IN ('photo', 'video', 'file')),
+  url        TEXT NOT NULL,
+  max_token  TEXT,
+  file_name  TEXT,
+  mime       TEXT,
+  size_bytes BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachments_owner ON attachments(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS answers (
+  id                SERIAL PRIMARY KEY,
+  appeal_id         INTEGER NOT NULL REFERENCES appeals(id) ON DELETE CASCADE,
+  executor_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  text              TEXT NOT NULL,
+  status            TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'approved', 'returned')),
+  moderator_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  moderator_comment TEXT,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  decided_at        TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_answers_appeal ON answers(appeal_id);
+CREATE INDEX IF NOT EXISTS idx_answers_status ON answers(status);
+
+CREATE TABLE IF NOT EXISTS ratings (
+  appeal_id  INTEGER PRIMARY KEY REFERENCES appeals(id) ON DELETE CASCADE,
+  value      TEXT NOT NULL CHECK (value IN ('satisfied', 'unsatisfied')),
+  comment    TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =================== Настройки и уведомления ===================
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id                SERIAL PRIMARY KEY,
+  recipient_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind              TEXT NOT NULL,
+  appeal_id         INTEGER REFERENCES appeals(id) ON DELETE SET NULL,
+  payload           JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- sent_at = NULL — ещё не выгружено ботом этапа 2.
+  sent_at           TIMESTAMPTZ,
+  attempts          INTEGER NOT NULL DEFAULT 0,
+  last_error        TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_sent ON notifications(sent_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_user_id);
+
+CREATE TABLE IF NOT EXISTS escalations (
+  id         SERIAL PRIMARY KEY,
+  appeal_id  INTEGER NOT NULL REFERENCES appeals(id) ON DELETE CASCADE,
+  level      TEXT NOT NULL CHECK (level IN ('executor', 'admin')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_escalations_appeal ON escalations(appeal_id);
+
+-- =================== Журнал действий ===================
+
+CREATE TABLE IF NOT EXISTS audit_log (
   id            SERIAL PRIMARY KEY,
-  max_id        TEXT NOT NULL UNIQUE,
-  name          TEXT,
-  role          TEXT NOT NULL DEFAULT 'user',
-  category      TEXT,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS executor_groups (
-  user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  group_id  INTEGER NOT NULL REFERENCES fault_groups(id) ON DELETE CASCADE,
-  PRIMARY KEY (user_id, group_id)
-);
-
--- =================== Учётки веб-панели ===================
-
-CREATE TABLE IF NOT EXISTS admins (
-  id            SERIAL PRIMARY KEY,
-  login         TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- =================== Заявки ===================
-
-CREATE TABLE IF NOT EXISTS tickets (
-  id              SERIAL PRIMARY KEY,
-  user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  building_id     INTEGER REFERENCES buildings(id) ON DELETE SET NULL,
-  floor           INTEGER,
-  room_id         INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
-  fault_group_id  INTEGER REFERENCES fault_groups(id) ON DELETE SET NULL,
-  fault_type_id   INTEGER REFERENCES fault_types(id) ON DELETE SET NULL,
-  comment         TEXT,
-  photo_url       TEXT,
-  status          TEXT NOT NULL DEFAULT 'new',
-  urgency         TEXT NOT NULL DEFAULT 'normal',
-  executor_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  parent_id       INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  done_at         TIMESTAMPTZ
-);
-
-CREATE INDEX IF NOT EXISTS idx_tickets_status   ON tickets(status);
-CREATE INDEX IF NOT EXISTS idx_tickets_executor ON tickets(executor_id);
-CREATE INDEX IF NOT EXISTS idx_tickets_parent   ON tickets(parent_id);
-CREATE INDEX IF NOT EXISTS idx_tickets_created  ON tickets(created_at);
-
--- =================== Журнал движений ===================
-
-CREATE TABLE IF NOT EXISTS ticket_journal (
-  id            SERIAL PRIMARY KEY,
-  ticket_id     INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-  actor_kind    TEXT NOT NULL,
+  at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- NULL допустим для неудачных попыток входа: актора ещё нет.
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   actor_label   TEXT,
-  status_from   TEXT,
-  status_to     TEXT,
-  message       TEXT,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  actor_role    TEXT,
+  action        TEXT NOT NULL,
+  entity_type   TEXT,
+  entity_id     INTEGER,
+  details       JSONB
 );
 
-CREATE INDEX IF NOT EXISTS idx_journal_ticket ON ticket_journal(ticket_id);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action);
 
--- =================== QR-коды аудиторий ===================
+-- Append-only: журнал нельзя ни изменить, ни удалить. Триггер бросает
+-- исключение на UPDATE и DELETE, поэтому даже прямой SQL из панели БД
+-- не перепишет историю (US8-AC6).
+CREATE OR REPLACE FUNCTION audit_log_append_only()
+RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'audit_log append-only: изменение и удаление запрещены';
+END;
+$$ LANGUAGE plpgsql;
 
--- Короткий код аудитории (напр. R7K2M9) — он зашит в QR-наклейку на двери.
-ALTER TABLE rooms ADD COLUMN IF NOT EXISTS qr_code TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_rooms_qr_code ON rooms(qr_code);
-
--- Одноразовые ссылки на сканер: бот выдаёт токен, страница сканера им представляется.
-CREATE TABLE IF NOT EXISTS scan_tokens (
-  token       TEXT PRIMARY KEY,
-  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  max_id      TEXT NOT NULL,
-  used_at     TIMESTAMPTZ,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_scan_tokens_created ON scan_tokens(created_at);
-
--- =================== Миграции ===================
-
--- Снимаем старое ограничение уникальности номера аудитории в корпусе —
--- см. комментарий в CREATE TABLE rooms. Имя constraint'а сгенерировано
--- PostgreSQL автоматически из UNIQUE(building_id, number).
-ALTER TABLE rooms DROP CONSTRAINT IF EXISTS rooms_building_id_number_key;
-
--- Хеш предыдущего пароля админки. По нему страница входа узнаёт старый пароль
--- и подсказывает, у кого спросить новый, вместо безликого «неверный пароль»
-ALTER TABLE admins ADD COLUMN IF NOT EXISTS prev_password_hash TEXT;
-
--- Исполнитель вида неисправности. Заявка уходит ему в первую очередь, исполнителю
--- группы — только если здесь пусто (см. autoAssignExecutor в bot/bot.js)
-ALTER TABLE fault_types ADD COLUMN IF NOT EXISTS executor_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
-
--- Токен фото из MAX: по нему бот пересылает картинку исполнителю. Ссылки
--- photo_url для этого мало — её хватает только чтобы показать фото в панели
-ALTER TABLE tickets ADD COLUMN IF NOT EXISTS photo_token TEXT;
-
--- Токен того же фото, загруженного ботом через /uploads: по документации MAX
--- токен для отправки выдаёт только своя загрузка (см. uploadTicketPhoto в bot/bot.js)
-ALTER TABLE tickets ADD COLUMN IF NOT EXISTS photo_upload_token TEXT;
+DROP TRIGGER IF EXISTS trg_audit_log_append_only ON audit_log;
+CREATE TRIGGER trg_audit_log_append_only
+BEFORE UPDATE OR DELETE ON audit_log
+FOR EACH ROW EXECUTE FUNCTION audit_log_append_only();

@@ -1,104 +1,113 @@
+import bcrypt from 'bcryptjs';
 import db from './index.js';
-import { runSeed } from './seed.js';
-import { backfillRoomCodes } from './qr.js';
+import { runSeed, CATEGORIES } from './seed.js';
+import { DEFAULT_SETTINGS } from '../core/constants.js';
 
-// Демо-данные, чтобы панель не была пустой: ещё аудитории, люди, исполнители
-// по группам и по видам неисправностей, полсотни заявок в разных статусах с историей.
-// MAX ID у людей выдуманные — написать им бот не сможет, для показа это не нужно.
-// Запуск: npm run demo. Повторный запуск ничего не дублирует.
+// Демо-данные: 2 модератора, 5 исполнителей, админ из seed, 6 граждан и
+// 30 обращений во всех девяти статусах с историей, ответами и оценками.
+// Повторный запуск ничего не дублирует (маркер — MAX ID первого исполнителя).
+//
+// Запуск: npm run demo. Пароль демо-учёток сотрудников: demo12345.
+
+const STAFF_PASSWORD = 'demo12345';
+
+const MODERATORS = [
+  ['900000001', 'Мария Модератор', 'moderator', 'moderator1'],
+  ['900000002', 'Сергей Модератор', 'moderator', 'moderator2'],
+];
 
 const EXECUTORS = [
-  // max_id, имя, категория, группа (null — исполнитель только по видам неисправностей)
-  ['900000101', 'Олег Петров',     'Электрик',      'Электрика'],
-  ['900000102', 'Игорь Волков',    'Сантехник',     'Сантехника'],
-  ['900000103', 'Дмитрий Соколов', 'ИТ-специалист', 'Компьютерная техника'],
-  ['900000104', 'Алексей Морозов', 'ИТ-специалист', null],
-  ['900000105', 'Наталья Орлова',  'Уборщик',       'Чистота'],
-  ['900000106', 'Виктор Лебедев',  'Плотник',       null],
+  ['900000101', 'Олег Петров', 'executor', 'executor1'],
+  ['900000102', 'Ирина Волкова', 'executor', 'executor2'],
+  ['900000103', 'Дмитрий Соколов', 'executor', 'executor3'],
+  ['900000104', 'Алексей Морозов', 'executor', 'executor4'],
+  ['900000105', 'Наталья Орлова', 'executor', 'executor5'],
 ];
 
-// Исполнители видов неисправностей. Вид главнее группы: заявки «Нет интернета»
-// уходят Морозову, хотя в группе «Компьютерная техника» стоит Соколов
-const TYPE_EXECUTORS = [
-  ['Компьютерная техника', 'Нет интернета', '900000104'],
-  ['Компьютерная техника', 'Проблема с ПО', '900000104'],
-  ['Мебель и оборудование', 'Сломан стул', '900000106'],
-  ['Мебель и оборудование', 'Сломан стол', '900000106'],
+const CITIZENS = [
+  ['900000201', 'Анна Смирнова', 'ул. Советская, д. 12, кв. 5', '+79100000001', 'anna@example.ru'],
+  ['900000202', 'Елена Васильева', 'пр. Мира, д. 7, кв. 31', '+79100000002', 'elena@example.ru'],
+  ['900000203', 'Пётр Иванов', 'ул. Ленина, д. 3, кв. 8', '+79100000003', 'petr@example.ru'],
+  ['900000204', 'Кирилл Новиков', 'ул. Козуева, д. 18, кв. 2', '+79100000004', 'kirill@example.ru'],
+  ['900000205', 'Мария Кузнецова', 'ул. Шагова, д. 22, кв. 14', '+79100000005', 'maria@example.ru'],
+  ['900000206', 'Иван Соколов', 'ул. Дзержинского, д. 9, кв. 6', '+79100000006', 'ivan@example.ru'],
 ];
 
-const AUTHORS = [
-  ['900000201', 'Анна Смирнова',   'Преподаватель'],
-  ['900000202', 'Елена Васильева', 'Преподаватель'],
-  ['900000203', 'Пётр Иванов',     'Студент'],
-  ['900000204', 'Кирилл Новиков',  'Студент'],
-  ['900000205', 'Мария Кузнецова', 'Сотрудник'],
+const DESCRIPTIONS = [
+  'Во дворе дома несколько дней не убирают мусор, контейнерная площадка переполнена.',
+  'На пешеходном переходе стёрта разметка, водители не пропускают людей.',
+  'В парке сломаны качели на детской площадке, гулять с ребёнком опасно.',
+  'Из крана идёт ржавая вода, пить и готовить на ней невозможно.',
+  'Во дворе самовольно поставили гараж, он мешает проезду скорой помощи.',
+  'На улице вырубают старые деревья без порубочного билета.',
+  'Вечером во дворе собирается шумная компания, мешают жителям отдыхать.',
+  'В школе не работает отопление, в классах холодно.',
+  'Дорога у дома разбита, после дождя невозможно пройти.',
+  'На остановке общественного транспорта нет расписания и освещения.',
 ];
 
-// Ещё аудитории к тем, что заводит seed.js: корпус, этаж, тип, номер
-const MORE_ROOMS = [
-  ['Корпус А', 1, 'Кабинет', '104'],
-  ['Корпус А', 2, 'Компьютерный класс', '203'],
-  ['Корпус А', 2, 'Коридор', 'Коридор 2 эт.'],
-  ['Корпус А', 3, 'Лекционная', '301'],
-  ['Корпус А', 3, 'Компьютерный класс', '302'],
-  ['Корпус А', 3, 'Санузел', '303'],
-  ['Корпус А', 4, 'Лекционная', '401'],
-  ['Корпус Б', 1, 'Лаборатория', 'Б102'],
-  ['Корпус Б', 2, 'Кабинет', 'Б202'],
-  ['Корпус Б', 3, 'Лекционная', 'Б301'],
-  ['Главный корпус', 1, 'Кабинет', '116'],
-  ['Главный корпус', 2, 'Лекционная', '216'],
-  ['Главный корпус', 4, 'Лекционная', '401'],
-  ['Главный корпус', 5, 'Кабинет', '501'],
+const ANSWERS = [
+  'Выполнен выезд на место, мусор вывезен, площадка приведена в порядок.',
+  'Разметка нанесена заново, проведена беседа с перевозчиками.',
+  'Качели отремонтированы, площадка проверена.',
+  'Проведена промывка трубопровода, вода соответствует нормативам.',
+  'Направлено предписание о демонтаже незаконной постройки.',
+  'Вырубка приостановлена, материалы переданы в надзорный орган.',
 ];
 
-// Группа, вид, комментарий заявителя
-const TEMPLATES = [
-  ['Электрика', 'Не работает розетка', 'Розетка у окна не работает, ноутбук не зарядить'],
-  ['Компьютерная техника', 'Нет интернета', 'На всех компьютерах в классе нет интернета'],
-  ['Мебель и оборудование', 'Сломан стул', 'Сломан стул у последней парты'],
-  ['Сантехника', 'Протечка', 'Течёт кран, под раковиной лужа'],
-  ['Компьютерная техника', 'Не включается компьютер', 'Компьютер на третьем месте не включается'],
-  ['Чистота', 'Не убрано в аудитории', 'После пары остался мусор на партах'],
-  ['Электрика', 'Не горит лампочка', 'Над доской не горят две лампы'],
-  ['Компьютерная техника', 'Проблема с ПО', 'Нужно поставить VS Code на все машины'],
-  ['Строительное', 'Не закрывается дверь / окно', 'Окно не закрывается до конца, дует'],
-  ['Мебель и оборудование', 'Сломан стол', 'Шатается преподавательский стол'],
-  ['Компьютерная техника', 'Не работает принтер', 'Принтер зажевал бумагу'],
-  ['Сантехника', 'Нет туалетной бумаги / мыла', 'Закончилось мыло'],
-  ['Электрика', 'Не работает выключатель', 'Выключатель у двери искрит'],
-  ['Прочее', 'Другое', 'Нужно повесить расписание на дверь'],
-  ['Компьютерная техника', 'Не работает монитор', 'Монитор мигает и гаснет'],
-  ['Чистота', 'Мусор в коридоре', 'Рассыпан мусор у лестницы'],
-  ['Мебель и оборудование', 'Сломана доска', 'Маркерная доска плохо держится на стене'],
-  ['Строительное', 'Повреждена стена / пол / потолок', 'Отвалилась плитка у входа'],
+const STATUS_PLAN = [
+  'new', 'new', 'new', 'new',
+  'in_work', 'in_work', 'in_work', 'in_work',
+  'rejected', 'rejected', 'rejected',
+  'info_requested', 'info_requested', 'info_requested',
+  'answer_preparing', 'answer_preparing', 'answer_preparing', 'answer_preparing',
+  'approved',
+  'answered', 'answered', 'answered', 'answered',
+  'closed', 'closed', 'closed', 'closed',
+  'forwarded', 'forwarded', 'forwarded',
 ];
 
-const REPORTS = [
-  'Заменил розетку, всё работает',
-  'Перезагрузил коммутатор, интернет появился',
-  'Поменяли стул на новый',
-  'Заменил прокладку в кране',
-  'Сгорел блок питания, поставил другой',
-];
+const day = 24 * 60 * 60 * 1000;
+const now = Date.now();
+const at = (daysAgo) => new Date(now - daysAgo * day);
 
-// Чем старше заявка, тем дальше она продвинулась: свежие ещё новые, старые закрыты
-function statusFor(i) {
-  if (i < 6) return 'new';
-  if (i < 10) return 'reviewed';
-  if (i < 16) return 'in_work';
-  if (i % 9 === 0) return 'postponed';
-  if (i % 13 === 0) return 'rejected';
-  return 'done';
+async function upsertUser(maxId, name, role) {
+  const row = await db.one(`
+    INSERT INTO users (max_id, name, full_name, role, role_assigned_at)
+    VALUES ($1, $2, $2, $3, CURRENT_TIMESTAMP)
+    ON CONFLICT (max_id) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role
+    RETURNING *`, [maxId, name, role]);
+  return row;
 }
-const urgencyFor = (i) => (i % 11 === 3 ? 'critical' : i % 5 === 1 ? 'high' : i % 7 === 4 ? 'low' : 'normal');
 
-async function upsertUser(maxId, name, role, category) {
-  return (await db.one(`
-    INSERT INTO users (max_id, name, role, category) VALUES ($1, $2, $3, $4)
-    ON CONFLICT (max_id) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role, category = EXCLUDED.category
-    RETURNING id
-  `, [maxId, name, role, category])).id;
+async function grantLogin(user, login) {
+  await db.run(`
+    INSERT INTO web_accounts (user_id, login, password_hash, must_change_password)
+    VALUES ($1, $2, $3, false)
+    ON CONFLICT (user_id) DO UPDATE
+      SET login = EXCLUDED.login, password_hash = EXCLUDED.password_hash,
+          must_change_password = false`,
+  [user.id, login, bcrypt.hashSync(STAFF_PASSWORD, 10)]);
+}
+
+async function nextNumber(date) {
+  const year = Number(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Moscow', year: 'numeric',
+  }).format(date));
+  const row = await db.one(`
+    INSERT INTO appeal_counters (year, last) VALUES ($1, 1)
+    ON CONFLICT (year) DO UPDATE SET last = appeal_counters.last + 1
+    RETURNING last`, [year]);
+  return `${year}-${String(row.last).padStart(4, '0')}`;
+}
+
+async function audit(entry) {
+  await db.run(`
+    INSERT INTO audit_log (actor_user_id, actor_label, actor_role, action, entity_type, entity_id, details, at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+  [entry.actorUserId ?? null, entry.actorLabel ?? null, entry.actorRole ?? null, entry.action,
+    entry.entityType ?? null, entry.entityId ?? null,
+    entry.details == null ? null : JSON.stringify(entry.details), entry.at ?? new Date()]);
 }
 
 async function main() {
@@ -109,101 +118,176 @@ async function main() {
     return;
   }
 
-  // --- аудитории
-  const buildings = await db.many('SELECT id, name FROM buildings');
-  const roomTypes = await db.many('SELECT id, name FROM room_types');
-  const idOf = (list, name) => list.find(x => x.name === name)?.id ?? null;
-  for (const [b, floor, type, number] of MORE_ROOMS) {
-    const bid = idOf(buildings, b);
-    if (!bid) continue;
-    await db.run('INSERT INTO rooms (building_id, floor, room_type_id, number) VALUES ($1, $2, $3, $4)',
-      [bid, floor, idOf(roomTypes, type), number]);
+  const staff = [];
+  for (const [maxId, name, role, login] of MODERATORS) {
+    const user = await upsertUser(maxId, name, role);
+    await grantLogin(user, login);
+    staff.push(user);
   }
-  await backfillRoomCodes();
-
-  // --- люди и исполнители
-  const groups = await db.many('SELECT id, name FROM fault_groups');
-  const users = {};
-  for (const [maxId, name, category, group] of EXECUTORS) {
-    users[maxId] = await upsertUser(maxId, name, 'executor', category);
-    if (group) {
-      await db.run('INSERT INTO executor_groups (user_id, group_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        [users[maxId], idOf(groups, group)]);
-    }
+  const executors = [];
+  for (const [maxId, name, role, login] of EXECUTORS) {
+    const user = await upsertUser(maxId, name, role);
+    await grantLogin(user, login);
+    executors.push(user);
   }
-  for (const [group, type, maxId] of TYPE_EXECUTORS) {
-    await db.run('UPDATE fault_types SET executor_id = $1 WHERE group_id = $2 AND name = $3',
-      [users[maxId], idOf(groups, group), type]);
+  const moderators = staff.filter((u) => u.role === 'moderator');
+  const admin = await db.one("SELECT * FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+  if (admin) {
+    await db.run("UPDATE users SET name = 'Администратор области', full_name = 'Администратор области' WHERE id = $1", [admin.id]);
   }
-  const authors = [];
-  for (const [maxId, name, category] of AUTHORS) authors.push(await upsertUser(maxId, name, 'user', category));
 
-  // --- заявки
-  const types = await db.many(`
-    SELECT ft.id, ft.name, ft.group_id, ft.room_type_id, ft.executor_id, fg.name AS group_name
-    FROM fault_types ft JOIN fault_groups fg ON fg.id = ft.group_id
-  `);
-  const rooms = await db.many('SELECT id, building_id, floor, room_type_id FROM rooms ORDER BY id');
-  const groupExecutor = new Map((await db.many(`
-    SELECT DISTINCT ON (eg.group_id) eg.group_id, u.id, u.name
-    FROM executor_groups eg JOIN users u ON u.id = eg.user_id
-    ORDER BY eg.group_id, u.id
-  `)).map(r => [r.group_id, r]));
-  const names = new Map((await db.many('SELECT id, name FROM users')).map(u => [u.id, u.name]));
+  const citizens = [];
+  for (const [maxId, name, address, phone, email] of CITIZENS) {
+    const user = await db.one(`
+      INSERT INTO users (max_id, name, full_name, address, phone, email, role, consent_at)
+      VALUES ($1,$2,$2,$3,$4,$5,'citizen',CURRENT_TIMESTAMP)
+      ON CONFLICT (max_id) DO UPDATE SET full_name = EXCLUDED.full_name
+      RETURNING *`, [maxId, name, address, phone, email]);
+    citizens.push(user);
+  }
 
-  const N = 48;
-  for (let i = 0; i < N; i++) {
-    const [groupName, typeName, comment] = TEMPLATES[i % TEMPLATES.length];
-    const type = types.find(t => t.group_name === groupName && t.name === typeName);
-    if (!type) continue;
-    // Сантехника заводится только для санузлов — как и в боте, где вид фильтруется по типу аудитории
-    const fit = rooms.filter(r => !type.room_type_id || r.room_type_id === type.room_type_id);
-    const room = fit[(i * 7) % fit.length];
-    const author = authors[i % authors.length];
-    const created = new Date(Date.now() - (i * 9.5 + 1) * 3600e3);
+  const categories = await db.many('SELECT * FROM categories ORDER BY sort, id');
+  const subcategories = await db.many('SELECT * FROM subcategories ORDER BY category_id, sort, id');
+  const subById = new Map(subcategories.map((s) => [s.id, s]));
 
-    // Исполнитель — тем же порядком, что в боте: вид неисправности, потом группа
-    let executorId = type.executor_id;
-    let reason = 'по виду неисправности';
-    if (!executorId && groupExecutor.has(type.group_id)) {
-      executorId = groupExecutor.get(type.group_id).id;
-      reason = 'по группе';
-    }
-    // Без исполнителя заявку некому двигать — она ждёт администратора в «Новых»
-    const status = executorId || statusFor(i) === 'rejected' ? statusFor(i) : 'new';
-    const closed = status === 'done' || status === 'rejected';
-
-    const { id } = await db.one(`
-      INSERT INTO tickets (user_id, building_id, floor, room_id, fault_group_id, fault_type_id,
-                           comment, status, urgency, executor_id, created_at, updated_at, done_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-      RETURNING id
-    `, [author, room.building_id, room.floor, room.id, type.group_id, type.id,
-        i % 6 === 5 ? null : comment, status, urgencyFor(i), executorId, created,
-        new Date(created.getTime() + 2 * 3600e3), closed ? new Date(created.getTime() + 5 * 3600e3) : null]);
-
-    // История: создание, автоназначение и шаги по статусу
-    const at = (h) => new Date(created.getTime() + h * 3600e3);
-    const journal = [['user', names.get(author), null, 'new', 'Заявка создана', at(0)]];
-    const ex = names.get(executorId);
-    if (executorId) journal.push(['system', 'автоназначение', null, null, `Исполнитель назначен ${reason}: ${ex}`, at(0)]);
-    if (executorId && status === 'reviewed') journal.push(['executor', ex, 'new', 'reviewed', 'Исполнитель сменил статус', at(1)]);
-    if (executorId && ['in_work', 'done', 'postponed'].includes(status)) {
-      journal.push(['executor', ex, 'new', 'in_work', 'Исполнитель взял в работу', at(1)]);
-      if (status === 'done') journal.push(['executor', ex, 'in_work', 'done', `Отчёт исполнителя: ${REPORTS[i % REPORTS.length]}`, at(5)]);
-      if (status === 'postponed') journal.push(['executor', ex, 'in_work', 'postponed', 'Причина отложения: ждём запчасти', at(3)]);
-    }
-    if (status === 'rejected') journal.push(['admin', 'admin', 'new', 'rejected', 'Дубль другой заявки', at(5)]);
-    for (const [kind, label, from, to, msg, time] of journal) {
+  // Маршрутизация: каждую подкатегорию закрепляем за двумя исполнителями,
+  // чтобы роутер выбирал наименее загруженного.
+  for (let i = 0; i < subcategories.length; i++) {
+    const first = executors[i % executors.length];
+    const second = executors[(i + 2) % executors.length];
+    for (const executor of [first, second]) {
       await db.run(`
-        INSERT INTO ticket_journal (ticket_id, actor_kind, actor_label, status_from, status_to, message, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-      `, [id, kind, label, from, to, msg, time]);
+        INSERT INTO subcategory_executors (subcategory_id, executor_id, is_active)
+        VALUES ($1, $2, true)
+        ON CONFLICT (subcategory_id, executor_id) DO UPDATE SET is_active = true`,
+      [subcategories[i].id, executor.id]);
+    }
+  }
+
+  let created = 0;
+  for (let i = 0; i < STATUS_PLAN.length; i++) {
+    const status = STATUS_PLAN[i];
+    const sub = subcategories[i % subcategories.length];
+    const category = categories.find((c) => c.id === sub.category_id);
+    const citizen = citizens[i % citizens.length];
+    const description = DESCRIPTIONS[i % DESCRIPTIONS.length];
+    // Часть активных обращений специально просрочена, чтобы работала эскалация.
+    const overdue = ['in_work', 'info_requested', 'forwarded'].includes(status) && i % 6 === 1;
+    const createdDaysAgo = overdue ? 38 : 2 + i * 1.3;
+    const createdAt = at(createdDaysAgo);
+    const deadlineAt = new Date(createdAt.getTime() + DEFAULT_SETTINGS.response_days * day);
+    const firstReactionDueAt = new Date(createdAt.getTime() + DEFAULT_SETTINGS.first_reaction_hours * 3600e3);
+    const regNumber = await nextNumber(createdAt);
+
+    // Исполнитель: для новых и forwarded его нет, для остальных — из закреплений.
+    const executor = ['new', 'forwarded'].includes(status) ? null : executors[i % executors.length];
+    const accepted = executor && !['forwarded'].includes(status) ? at(createdDaysAgo - 0.2) : null;
+    const answeredAt = ['answered', 'closed'].includes(status) ? at(createdDaysAgo - 3) : null;
+    const closedAt = status === 'closed' ? at(createdDaysAgo - 4) : null;
+
+    const appeal = await db.one(`
+      INSERT INTO appeals (
+        reg_number, citizen_id, category_id, subcategory_id, description, address, event_at,
+        status, executor_id, accepted_at, info_requested_by, reject_reason,
+        deadline_at, first_reaction_due_at, answered_at, closed_at, created_at, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17)
+      RETURNING *`,
+    [regNumber, citizen.id, category.id, sub.id, description, citizen.address,
+      at(createdDaysAgo + 0.1), status, executor?.id ?? null, accepted,
+      status === 'info_requested' ? (i % 2 ? 'executor' : 'moderator') : null,
+      status === 'rejected' ? 'Обращение адресовано другому ведомству' : null,
+      deadlineAt, firstReactionDueAt, answeredAt, closedAt, createdAt]);
+    created++;
+
+    await audit({
+      actorUserId: citizen.id, actorLabel: citizen.full_name, actorRole: 'citizen',
+      action: 'appeal.created', entityType: 'appeal', entityId: appeal.id,
+      details: { reg_number: regNumber, status: 'new' }, at: createdAt,
+    });
+
+    // Журнал смены статусов — чтобы в карточке была видна история.
+    const steps = [];
+    if (status !== 'new') {
+      if (status === 'rejected') steps.push(['new', 'rejected', moderatorName(moderators, i)]);
+      else {
+        steps.push(['new', 'in_work', moderatorName(moderators, i)]);
+        if (status === 'forwarded') steps.push(['in_work', 'forwarded', executor?.full_name || 'система']);
+        if (status === 'info_requested') steps.push(['in_work', 'info_requested', executor?.full_name || 'система']);
+        if (['answer_preparing', 'approved', 'answered', 'closed'].includes(status)) {
+          steps.push(['in_work', 'answer_preparing', executor?.full_name || 'система']);
+          if (['approved', 'answered', 'closed'].includes(status)) {
+            steps.push(['answer_preparing', 'approved', moderatorName(moderators, i)]);
+            steps.push(['approved', 'answered', 'система']);
+          }
+          if (status === 'closed') steps.push(['answered', 'closed', 'система']);
+        }
+      }
+    }
+    let stepAt = createdAt;
+    for (const [from, to, label] of steps) {
+      stepAt = new Date(stepAt.getTime() + 3 * 3600e3);
+      await audit({
+        actorUserId: null, actorLabel: label, actorRole: 'system',
+        action: 'appeal.status_changed', entityType: 'appeal', entityId: appeal.id,
+        details: { from, to, reg_number: regNumber }, at: stepAt,
+      });
+    }
+
+    // Ответ и решение модератора для соответствующих статусов.
+    let answerId = null;
+    if (['answer_preparing', 'approved', 'answered', 'closed'].includes(status)) {
+      const answerStatus = status === 'answer_preparing' ? 'pending' : 'approved';
+      const answer = await db.one(`
+        INSERT INTO answers (appeal_id, executor_id, text, status, moderator_id, moderator_comment, created_at, decided_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [appeal.id, executor.id, ANSWERS[i % ANSWERS.length], answerStatus,
+        answerStatus === 'approved' ? moderators[i % moderators.length].id : null,
+        null,
+        new Date(createdAt.getTime() + 2 * day),
+        answerStatus === 'approved' ? new Date(createdAt.getTime() + 2.5 * day) : null]);
+      answerId = answer.id;
+      await db.run(`
+        INSERT INTO attachments (owner_type, owner_id, kind, url, file_name)
+        VALUES ('answer', $1, 'file', $2, 'response.pdf')`,
+      [answer.id, `https://files.example.ru/answers/${answer.id}/response.pdf`]);
+    }
+
+    // Вложения обращения.
+    if (i % 3 === 0) {
+      await db.run(`
+        INSERT INTO attachments (owner_type, owner_id, kind, url, file_name, mime)
+        VALUES ('appeal', $1, $2, $3, $4, $5)`,
+      [appeal.id, i % 2 ? 'photo' : 'file',
+        i % 2 ? `https://files.example.ru/appeals/${appeal.id}/photo.jpg` : `https://files.example.ru/appeals/${appeal.id}/act.pdf`,
+        i % 2 ? 'photo.jpg' : 'act.pdf', i % 2 ? 'image/jpeg' : 'application/pdf']);
+    }
+
+    // Оценка закрытых обращений.
+    if (status === 'closed') {
+      await db.run(`
+        INSERT INTO ratings (appeal_id, value, comment, created_at)
+        VALUES ($1,$2,$3,$4)`,
+      [appeal.id, i % 3 === 0 ? 'unsatisfied' : 'satisfied',
+        i % 3 === 0 ? 'Хотелось бы быстрее' : 'Спасибо, проблему решили',
+        new Date(createdAt.getTime() + 3 * day)]);
+      await audit({
+        actorUserId: citizen.id, actorLabel: citizen.full_name, actorRole: 'citizen',
+        action: 'appeal.rated', entityType: 'appeal', entityId: appeal.id,
+        details: { value: i % 3 === 0 ? 'unsatisfied' : 'satisfied' },
+        at: new Date(createdAt.getTime() + 3 * day),
+      });
     }
   }
 
   const count = async (t) => (await db.one(`SELECT COUNT(*)::int AS n FROM ${t}`)).n;
-  console.log(`✓ Демо-данные: аудиторий ${await count('rooms')}, людей ${await count('users')}, заявок ${await count('tickets')}`);
+  console.log(`✓ Демо-данные: пользователей ${await count('users')}, обращений ${await count('appeals')}, `
+    + `ответов ${await count('answers')}, оценок ${await count('ratings')}`);
+  console.log(`  Веб-вход сотрудников: moderator1/moderator2, executor1…executor5, админ admin (пароль из npm run seed)`);
+  console.log(`  Пароль демо-учёток: ${STAFF_PASSWORD}`);
+}
+
+function moderatorName(moderators, i) {
+  return moderators[i % moderators.length]?.full_name || 'модератор';
 }
 
 await main();
