@@ -166,6 +166,7 @@ docs/      spec/ (DOMAIN, DECISIONS, US1–US8, INTEGRATION, TRACEABILITY), max-
 - [`docs/spec/INTEGRATION.md`](docs/spec/INTEGRATION.md) — сервисы, коды ошибок, уведомления, outbox.
 - [`docs/spec/TRACEABILITY.md`](docs/spec/TRACEABILITY.md) — трассировка критериев на тесты.
 - [`docs/max-api-notes.md`](docs/max-api-notes.md) — грабли MAX API, сохранённые для этапа 2.
+- [`docs/DEMO.md`](docs/DEMO.md) — шпаргалка для демонстрации: запуск, логины, полный цикл обращения.
 
 ## Ограничения этапа 1
 
