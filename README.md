@@ -54,6 +54,24 @@ cp .env.example .env      # Windows: copy .env.example .env
 Заполните в `.env` доступ к PostgreSQL (`PG_HOST`, `PG_PORT`, `PG_USER`,
 `PG_PASSWORD`, `PG_DB`) и `SESSION_SECRET` (`openssl rand -hex 32`).
 
+Роль и база должны существовать. Если PostgreSQL только установлен, создайте
+их один раз под суперпользователем `postgres`:
+
+```sql
+CREATE ROLE appeals LOGIN PASSWORD 'appeals';
+CREATE DATABASE appeals OWNER appeals;
+```
+
+Если PostgreSQL работает в Docker, те же команды можно выполнить так:
+
+```bash
+docker exec -it <контейнер> psql -U postgres -c "CREATE ROLE appeals LOGIN PASSWORD 'appeals';"
+docker exec -it <контейнер> psql -U postgres -c "CREATE DATABASE appeals OWNER appeals;"
+```
+
+При неверном пароле, отсутствующей базе или выключенном сервере `npm run seed`
+и `npm start` теперь печатают подсказку, что именно проверить.
+
 ```bash
 npm run seed   # схема, 8 категорий, 24 подкатегории, настройки, первый админ
 npm start      # http://localhost:3000

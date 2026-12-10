@@ -101,6 +101,13 @@ export async function runSeed({ log = console } = {}) {
 
 // npm run seed — применить схему и справочники, не запуская сервер.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await runSeed();
-  await db.end();
+  const { printDbError } = await import('./errors.js');
+  try {
+    await runSeed();
+  } catch (e) {
+    printDbError(e);
+    process.exitCode = 1;
+  } finally {
+    await db.end();
+  }
 }

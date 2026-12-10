@@ -1,12 +1,19 @@
 import { ESCALATION_INTERVAL_MIN, PUBLIC_URL } from './config.js';
 import { runSeed } from './db/seed.js';
+import { printDbError } from './db/errors.js';
 import { createWebApp } from './web/server.js';
 import { createServices } from './core/index.js';
 
 const PORT = process.env.PORT || 3000;
 
 // 0) Схема БД и начальные данные. Идемпотентно: повторный запуск ничего не ломает.
-await runSeed();
+// Если база недоступна, не отдаём сырой стектрейс pg, а объясняем, что проверить.
+try {
+  await runSeed();
+} catch (e) {
+  printDbError(e);
+  process.exit(1);
+}
 
 // 1) Сервисы собираются один раз и передаются в веб. Бот этапа 2 будет собирать
 // те же сервисы теми же зависимостями — бизнес-логика от транспорта не зависит.

@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import db from './index.js';
 import { runSeed, CATEGORIES } from './seed.js';
+import { printDbError } from './errors.js';
 import { DEFAULT_SETTINGS } from '../core/constants.js';
 
 // Демо-данные: 2 модератора, 5 исполнителей, админ из seed, 6 граждан и
@@ -290,5 +291,7 @@ function moderatorName(moderators, i) {
   return moderators[i % moderators.length]?.full_name || 'модератор';
 }
 
-await main();
-await db.end();
+await main().catch((e) => {
+  printDbError(e);
+  process.exitCode = 1;
+}).finally(() => db.end());
