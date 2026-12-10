@@ -1,0 +1,104 @@
+<%- include('../partials/header', { pageTitle: 'Статистика' }) %>
+
+<%
+  const s = report.summary;
+  const d = (v) => v == null ? '—' : Number(v).toFixed(1);
+%>
+
+<div class="pagehead">
+  <h1>Статистика</h1>
+  <a class="btn" href="/stats.csv">
+    <svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg>Выгрузить CSV
+  </a>
+</div>
+
+<div class="stat-cards">
+  <div class="stat-card"><span class="stat-card__label">Всего</span><b class="stat-card__value"><%= s.total %></b></div>
+  <div class="stat-card"><span class="stat-card__label">В работе</span><b class="stat-card__value"><%= s.in_work %></b></div>
+  <div class="stat-card"><span class="stat-card__label">Просрочено</span><b class="stat-card__value text-danger"><%= s.overdue %></b></div>
+  <div class="stat-card"><span class="stat-card__label">Закрыто</span><b class="stat-card__value"><%= s.closed %></b></div>
+  <div class="stat-card"><span class="stat-card__label">Средний срок ответа</span><b class="stat-card__value"><%= d(s.avg_response_days) %><small> дн.</small></b></div>
+  <div class="stat-card"><span class="stat-card__label">Удовлетворённость</span><b class="stat-card__value"><%= report.satisfaction.overall.percent == null ? '—' : report.satisfaction.overall.percent + '%' %></b></div>
+</div>
+
+<div class="tk-grid">
+  <div class="tk-col">
+    <div class="card">
+      <div class="card__head"><h2>По категориям</h2></div>
+      <div class="table-wrap">
+        <table class="grid">
+          <thead><tr><th>Категория</th><th>Всего</th><th>Активных</th><th>Закрыто</th><th>Просрочено</th></tr></thead>
+          <tbody>
+            <% report.by_category.forEach(c => { %>
+              <tr><td><%= c.name %></td><td class="mono"><%= c.total %></td><td class="mono"><%= c.active %></td><td class="mono"><%= c.closed %></td><td class="mono"><%= c.overdue %></td></tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head"><h2>Рейтинг по категориям</h2></div>
+      <div class="table-wrap">
+        <table class="grid">
+          <thead><tr><th>Категория</th><th>Оценок</th><th>Довольны</th><th>%</th></tr></thead>
+          <tbody>
+            <% report.satisfaction.by_category.forEach(c => { %>
+              <tr><td><%= c.name %></td><td class="mono"><%= c.total %></td><td class="mono"><%= c.satisfied %></td><td class="mono"><%= c.percent == null ? '—' : c.percent %></td></tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="tk-col">
+    <div class="card">
+      <div class="card__head"><h2>Нагрузка исполнителей</h2></div>
+      <div class="table-wrap">
+        <table class="grid">
+          <thead><tr><th>Исполнитель</th><th>Активных</th><th>Отвечено</th><th>Ср. срок</th><th>Оценка</th></tr></thead>
+          <tbody>
+            <% report.by_executor.forEach(e => { %>
+              <tr>
+                <td><%= e.name %></td>
+                <td class="mono"><%= e.active %></td>
+                <td class="mono"><%= e.answered %></td>
+                <td class="mono"><%= d(e.avg_response_days) %></td>
+                <td class="mono"><%= e.satisfaction_percent == null ? '—' : e.satisfaction_percent + '%' %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head"><h2>Динамика по месяцам</h2></div>
+      <div class="card__body">
+        <% if (!report.dynamics.months.length) { %><p class="muted">Пока нет данных.</p><% } %>
+        <ul class="bars">
+          <% const maxMonth = Math.max(1, ...report.dynamics.months.map(m => m.total)); %>
+          <% report.dynamics.months.forEach(m => { %>
+            <li><span class="bars__label mono"><%= m.key %></span><span class="bars__track"><span class="bars__fill" style="width:<%= Math.round(m.total / maxMonth * 100) %>%"></span></span><b class="mono"><%= m.total %></b></li>
+          <% }) %>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head"><h2>Динамика по неделям</h2></div>
+      <div class="card__body">
+        <% if (!report.dynamics.weeks.length) { %><p class="muted">Пока нет данных.</p><% } %>
+        <ul class="bars">
+          <% const maxWeek = Math.max(1, ...report.dynamics.weeks.map(m => m.total)); %>
+          <% report.dynamics.weeks.slice(-12).forEach(m => { %>
+            <li><span class="bars__label mono"><%= m.key %></span><span class="bars__track"><span class="bars__fill" style="width:<%= Math.round(m.total / maxWeek * 100) %>%"></span></span><b class="mono"><%= m.total %></b></li>
+          <% }) %>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<%- include('../partials/footer') %>

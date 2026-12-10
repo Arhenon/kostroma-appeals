@@ -1,0 +1,83 @@
+<%- include('../partials/header', { pageTitle: 'Журнал действий' }) %>
+
+<div class="pagehead">
+  <h1>Журнал действий</h1>
+  <span class="count mono"><%= total %></span>
+</div>
+<p class="hint lead">
+  Журнал append-only: записи нельзя изменить или удалить — это защищено триггером БД.
+  Сюда попадают действия сотрудников, входы и доступ к персональным данным.
+</p>
+
+<% const qp = (page) => { const p = new URLSearchParams(); if (filters.userId) p.set('user_id', filters.userId); if (filters.action) p.set('action', filters.action); if (filters.from) p.set('from', filters.from); if (filters.to) p.set('to', filters.to); if (filters.q) p.set('q', filters.q); if (page > 1) p.set('page', page); const s = p.toString(); return s ? '/audit?' + s : '/audit'; }; %>
+
+<form method="GET" action="/audit" class="card filters">
+  <div class="filters__row">
+    <label class="field">
+      <span class="field__label">Пользователь</span>
+      <select name="user_id">
+        <option value="">Все</option>
+        <% users.forEach(u => { %>
+          <option value="<%= u.id %>" <%= String(filters.userId) === String(u.id) ? 'selected' : '' %>><%= u.full_name || u.name || ('MAX ' + (u.max_id || u.id)) %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="field">
+      <span class="field__label">Действие</span>
+      <select name="action">
+        <option value="">Все</option>
+        <% actions.forEach(a => { %>
+          <option value="<%= a.action %>" <%= filters.action === a.action ? 'selected' : '' %>><%= a.action %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="field">
+      <span class="field__label">С даты</span>
+      <input type="date" name="from" value="<%= filters.from || '' %>" />
+    </label>
+    <label class="field">
+      <span class="field__label">По дату</span>
+      <input type="date" name="to" value="<%= filters.to || '' %>" />
+    </label>
+    <label class="field">
+      <span class="field__label">Поиск</span>
+      <input type="search" name="q" value="<%= filters.q || '' %>" placeholder="Кто или сущность" />
+    </label>
+    <button type="submit" class="btn btn-primary">Показать</button>
+    <a href="/audit" class="btn btn-ghost">Сбросить</a>
+  </div>
+</form>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="grid grid--audit">
+      <thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Сущность</th><th>Подробности</th></tr></thead>
+      <tbody>
+        <% if (!rows.length) { %>
+          <tr><td colspan="5" class="muted center">Записей нет</td></tr>
+        <% } %>
+        <% rows.forEach(r => { %>
+          <tr>
+            <td class="mono"><%= fmtDate(r.at) %></td>
+            <td>
+              <%= r.user_full_name || r.user_name || r.actor_label || '—' %>
+              <% if (r.actor_role) { %><div class="muted"><%= ROLE_LABEL[r.actor_role] || r.actor_role %></div><% } %>
+            </td>
+            <td class="mono"><%= r.action %></td>
+            <td><%= r.entity_type || '—' %><% if (r.entity_id) { %> <span class="mono">#<%= r.entity_id %></span><% } %></td>
+            <td><%= r.details ? JSON.stringify(r.details) : '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <div class="tfoot pager">
+    <span>Страница <%= filters.page %> из <%= pages %></span>
+    <span class="pager__links">
+      <% if (filters.page > 1) { %><a class="btn btn-sm" href="<%= qp(filters.page - 1) %>">Назад</a><% } %>
+      <% if (filters.page < pages) { %><a class="btn btn-sm" href="<%= qp(filters.page + 1) %>">Вперёд</a><% } %>
+    </span>
+  </div>
+</div>
+
+<%- include('../partials/footer') %>

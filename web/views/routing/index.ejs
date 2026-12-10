@@ -1,0 +1,53 @@
+<%- include('../partials/header', { pageTitle: 'Маршрутизация' }) %>
+
+<div class="pagehead">
+  <h1>Маршрутизация</h1>
+  <span class="count mono"><%= subcategories.length %></span>
+</div>
+<p class="hint lead">
+  Отметьте исполнителей для подкатегории. Если закреплено несколько, роутер выберет
+  наименее загруженного; при равенстве — с меньшим ID. Открепление сохраняет историю.
+</p>
+
+<% if (!executors.length) { %>
+  <div class="card empty-card"><p>Нет активных исполнителей. Сначала назначьте роль «Исполнитель» на странице пользователей.</p></div>
+<% } else { %>
+<div class="card">
+  <div class="table-wrap">
+    <table class="grid grid--routing">
+      <thead>
+        <tr>
+          <th>Подкатегория</th>
+          <% executors.forEach(e => { %>
+            <th class="center"><%= e.full_name || e.name || 'MAX ' + e.max_id %><div class="muted"><%= e.active_cnt %> в работе</div></th>
+          <% }) %>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% subcategories.forEach(s => { const formId = 'route-' + s.id; %>
+          <tr>
+            <td><b><%= s.name %></b><div class="muted"><%= s.category_name %></div></td>
+            <% executors.forEach(e => { %>
+              <td class="center">
+                <input type="checkbox" form="<%= formId %>" name="executor_ids" value="<%= e.id %>"
+                       aria-label="<%= s.name %> — <%= e.full_name || e.name || e.max_id %>"
+                       <%= active.has(s.id + ':' + e.id) ? 'checked' : '' %> />
+              </td>
+            <% }) %>
+            <td><button type="submit" form="<%= formId %>" class="btn btn-sm">Сохранить</button></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<%# Формы вынесены из таблицы: вложенный в tr form невалиден, а атрибут form
+    связывает чекбоксы с формой по id %>
+<% subcategories.forEach(s => { %>
+  <form id="route-<%= s.id %>" method="POST" action="/routing/<%= s.id %>"></form>
+<% }) %>
+<% } %>
+
+<%- include('../partials/footer') %>

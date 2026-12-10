@@ -1,0 +1,295 @@
+<%- include('../partials/header', { pageTitle: 'Обращение ' + appeal.reg_number }) %>
+
+<%
+  const a = appeal;
+  const isExecutorOwner = user.role === 'executor' && a.executor_id === user.id;
+  const isModerator = user.role === 'moderator';
+  const isAdmin = user.role === 'admin';
+  const activeStatuses = ['new','in_work','info_requested','answer_preparing','forwarded'];
+  const overdue = activeStatuses.includes(a.status) && a.deadline_at && new Date(a.deadline_at) < new Date();
+  const pendingAnswer = (answers || []).find(x => x.status === 'pending');
+  const ACTION_LABEL = {
+    'appeal.created': 'Создано обращение',
+    'appeal.status_changed': 'Смена статуса',
+    'appeal.assigned': 'Назначен исполнитель',
+    'appeal.reassigned': 'Переназначен исполнитель',
+    'appeal.needs_assignment': 'Требуется назначение',
+    'appeal.accepted': 'Принято в работу',
+    'appeal.forwarded': 'Переадресовано',
+    'appeal.supplemented': 'Дополнено гражданином',
+    'appeal.rated': 'Выставлена оценка',
+    'appeal.escalated': 'Эскалация просрочки',
+    'answer.sent': 'Ответ отправлен на согласование',
+    'answer.approved': 'Ответ согласован',
+    'answer.returned': 'Ответ возвращён на доработку',
+    'pd.viewed': 'Просмотр персональных данных',
+  };
+%>
+
+<a href="/appeals" class="back">
+  <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg>Обращения
+</a>
+
+<div class="tk-head">
+  <h1><span class="mono">№<%= a.reg_number %></span> <span class="tk-title"><%= a.subcategory_name %></span></h1>
+  <span class="pill" data-st="<%= a.status %>"><%= STATUS_LABEL[a.status] || a.status %></span>
+  <% if (overdue) { %><span class="tag tag--danger">Просрочено</span><% } %>
+  <div class="tk-sub"><%= a.category_name %> · создано <%= fmtWhen(a.created_at) %></div>
+</div>
+
+<div class="tk-grid">
+  <div class="tk-col">
+    <div class="card">
+      <div class="card__head"><h2>Суть обращения</h2></div>
+      <div class="card__body">
+        <p class="quote"><%= a.description %></p>
+
+        <% if (attachments && attachments.length) { %>
+          <div class="sect-title">Вложения · <%= attachments.length %></div>
+          <ul class="attachments">
+            <% attachments.forEach(f => { %>
+              <li>
+                <% if (f.kind === 'photo' && /^https?:\/\//i.test(f.url)) { %>
+                  <a href="<%= f.url %>" target="_blank" rel="noopener">
+                    <img class="thumb" src="<%= f.url %>" alt="Вложение к обращению" loading="lazy" />
+                  </a>
+                <% } else { %>
+                  <svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg>
+                <% } %>
+                <a href="<%= f.url %>" target="_blank" rel="noopener"><%= f.file_name || f.kind %></a>
+              </li>
+            <% }) %>
+          </ul>
+        <% } %>
+
+        <dl class="dl">
+          <dt>Гражданин</dt><dd><%= a.citizen_full_name || a.citizen_name || '—' %></dd>
+          <dt>Телефон</dt><dd><%= a.citizen_phone || '—' %></dd>
+          <dt>Email</dt><dd><%= a.citizen_email || '—' %></dd>
+          <dt>Адрес</dt><dd><%= a.address || a.citizen_address || '—' %></dd>
+          <dt>Дата события</dt><dd><%= fmtDate(a.event_at) %></dd>
+          <dt>MAX ID</dt><dd class="mono"><%= a.citizen_max_id || '—' %></dd>
+        </dl>
+      </div>
+    </div>
+
+    <% if (answers && answers.length) { %>
+      <div class="card">
+        <div class="card__head"><h2>Ответы исполнителя</h2><span class="count mono"><%= answers.length %></span></div>
+        <div class="card__body stack">
+          <% answers.forEach(ans => { %>
+            <div class="answer-block">
+              <div class="tl-meta">
+                <b><%= ans.executor_full_name || ans.executor_name || 'Исполнитель' %></b>
+                · <%= fmtWhen(ans.created_at) %>
+                <span class="pill" data-st="<%= ans.status === 'approved' ? 'answered' : ans.status === 'returned' ? 'rejected' : 'answer_preparing' %>">
+                  <%= ans.status === 'approved' ? 'Согласован' : ans.status === 'returned' ? 'Возвращён' : 'На согласовании' %>
+                </span>
+              </div>
+              <p class="quote"><%= ans.text %></p>
+              <% if (ans.moderator_comment) { %>
+                <div class="alert-warn"><b>Комментарий модератора:</b> <%= ans.moderator_comment %></div>
+              <% } %>
+              <% if (ans.attachments && ans.attachments.length) { %>
+                <ul class="attachments">
+                  <% ans.attachments.forEach(f => { %>
+                    <li><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg>
+                      <a href="<%= f.url %>" target="_blank" rel="noopener"><%= f.file_name || f.kind %></a></li>
+                  <% }) %>
+                </ul>
+              <% } %>
+            </div>
+          <% }) %>
+        </div>
+      </div>
+    <% } %>
+
+    <div class="card">
+      <div class="card__head"><h2>Журнал обращения</h2><span class="count mono"><%= journal.length %></span></div>
+      <div class="card__body">
+        <% if (!journal.length) { %>
+          <p class="muted">Записей пока нет.</p>
+        <% } else { %>
+          <ol class="timeline">
+            <% journal.forEach(j => { const d = j.details || {}; %>
+              <li>
+                <span class="tl-dot" <%- d.to ? `data-st="${d.to}"` : '' %>>
+                  <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                </span>
+                <div>
+                  <div class="tl-meta">
+                    <b><%= ACTION_LABEL[j.action] || j.action %></b>
+                    <% if (j.actor_label) { %>· <%= j.actor_label %><% } %>
+                    · <%= fmtWhen(j.at) %>
+                  </div>
+                  <% if (d.from && d.to) { %>
+                    <div class="tl-change">
+                      <span class="pill" data-st="<%= d.from %>"><%= STATUS_LABEL[d.from] || d.from %></span>
+                      <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                      <span class="pill" data-st="<%= d.to %>"><%= STATUS_LABEL[d.to] || d.to %></span>
+                    </div>
+                  <% } %>
+                  <% if (d.comment) { %><div class="tl-text"><%= d.comment %></div><% } %>
+                  <% if (d.reason && !d.comment) { %><div class="tl-text"><%= d.reason %></div><% } %>
+                </div>
+              </li>
+            <% }) %>
+          </ol>
+        <% } %>
+      </div>
+    </div>
+  </div>
+
+  <div class="tk-col">
+    <div class="card">
+      <div class="card__head"><h2>Сроки</h2></div>
+      <div class="card__body">
+        <dl class="dl">
+          <dt>Дедлайн ответа</dt>
+          <dd class="<%= overdue ? 'text-danger' : '' %>"><%= fmtDate(a.deadline_at) %></dd>
+          <dt>Первая реакция</dt><dd><%= fmtDate(a.first_reaction_due_at) %></dd>
+          <dt>Принято в работу</dt><dd><%= fmtDate(a.accepted_at) %></dd>
+          <dt>Ответ дан</dt><dd><%= fmtDate(a.answered_at) %></dd>
+          <dt>Закрыто</dt><dd><%= fmtDate(a.closed_at) %></dd>
+          <dt>Исполнитель</dt>
+          <dd><%= a.executor_full_name || a.executor_name || 'не назначен' %></dd>
+          <% if (a.reject_reason) { %><dt>Причина отклонения</dt><dd><%= a.reject_reason %></dd><% } %>
+          <% if (a.info_requested_by) { %>
+            <dt>Дополнение запросил</dt>
+            <dd><%= a.info_requested_by === 'executor' ? 'исполнитель' : 'модератор' %></dd>
+          <% } %>
+        </dl>
+        <% if (rating) { %>
+          <div class="rating-box">
+            <b>Оценка гражданина:</b>
+            <%= rating.value === 'satisfied' ? 'удовлетворён' : 'не удовлетворён' %>
+            <% if (rating.comment) { %><div class="muted"><%= rating.comment %></div><% } %>
+          </div>
+        <% } %>
+      </div>
+    </div>
+
+    <%# ----- Действия модератора: новые ----- %>
+    <% if (isModerator && a.status === 'new') { %>
+      <div class="card">
+        <div class="card__head"><h2>Модерация</h2></div>
+        <div class="card__body stack">
+          <form method="POST" action="/appeals/<%= a.id %>/approve">
+            <button type="submit" class="btn btn-primary btn-block">
+              <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Одобрить и направить
+            </button>
+          </form>
+          <form method="POST" action="/appeals/<%= a.id %>/request-info" class="stack">
+            <label class="field">
+              <span class="field__label">Что уточнить у гражданина</span>
+              <textarea name="comment" rows="3" required></textarea>
+            </label>
+            <button type="submit" class="btn">Запросить дополнение</button>
+          </form>
+          <form method="POST" action="/appeals/<%= a.id %>/reject" class="stack">
+            <label class="field">
+              <span class="field__label">Причина отклонения <span class="req">*</span></span>
+              <textarea name="reason" rows="3" required placeholder="Например: не относится к компетенции"></textarea>
+            </label>
+            <button type="submit" class="btn btn-danger">Отклонить</button>
+          </form>
+        </div>
+      </div>
+    <% } %>
+
+    <%# ----- Действия модератора: согласование ----- %>
+    <% if (isModerator && a.status === 'answer_preparing') { %>
+      <div class="card">
+        <div class="card__head"><h2>Согласование ответа</h2></div>
+        <div class="card__body stack">
+          <% if (pendingAnswer) { %>
+            <p class="muted">Ответ исполнителя ожидает решения.</p>
+          <% } %>
+          <form method="POST" action="/appeals/<%= a.id %>/approve-answer">
+            <button type="submit" class="btn btn-primary btn-block">
+              <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Согласовать ответ
+            </button>
+          </form>
+          <form method="POST" action="/appeals/<%= a.id %>/return-answer" class="stack">
+            <label class="field">
+              <span class="field__label">Комментарий для доработки <span class="req">*</span></span>
+              <textarea name="comment" rows="3" required></textarea>
+            </label>
+            <button type="submit" class="btn">Вернуть на доработку</button>
+          </form>
+        </div>
+      </div>
+    <% } %>
+
+    <%# ----- Действия исполнителя ----- %>
+    <% if (isExecutorOwner && ['in_work', 'forwarded'].includes(a.status)) { %>
+      <div class="card">
+        <div class="card__head"><h2>Работа по обращению</h2></div>
+        <div class="card__body stack">
+          <% if (!a.accepted_at) { %>
+            <form method="POST" action="/appeals/<%= a.id %>/accept">
+              <button type="submit" class="btn btn-primary btn-block">Принять в работу</button>
+            </form>
+          <% } %>
+
+          <% if (a.status === 'in_work') { %>
+            <form method="POST" action="/appeals/<%= a.id %>/answer" class="stack">
+              <label class="field">
+                <span class="field__label">Текст ответа <span class="req">*</span></span>
+                <textarea name="text" rows="5" required></textarea>
+              </label>
+              <label class="field">
+                <span class="field__label">Вложения</span>
+                <textarea name="attachment_lines" rows="2" placeholder="По одной ссылке на строку: https://... | имя файла"></textarea>
+                <span class="hint">До 5 файлов, только http(s)-ссылки</span>
+              </label>
+              <button type="submit" class="btn btn-primary">Отправить на согласование</button>
+            </form>
+
+            <form method="POST" action="/appeals/<%= a.id %>/executor-request-info" class="stack">
+              <label class="field">
+                <span class="field__label">Уточнение у гражданина <span class="req">*</span></span>
+                <textarea name="comment" rows="3" required></textarea>
+              </label>
+              <button type="submit" class="btn">Запросить уточнение</button>
+            </form>
+
+            <form method="POST" action="/appeals/<%= a.id %>/forward" class="stack">
+              <label class="field">
+                <span class="field__label">Причина возврата администратору <span class="req">*</span></span>
+                <textarea name="reason" rows="3" required placeholder="Обращение не по профилю"></textarea>
+              </label>
+              <button type="submit" class="btn btn-danger">Отклонить как непрофильное</button>
+            </form>
+          <% } %>
+        </div>
+      </div>
+    <% } %>
+
+    <%# ----- Назначение администратором ----- %>
+    <% if (isAdmin && ['in_work', 'forwarded'].includes(a.status)) { %>
+      <div class="card">
+        <div class="card__head"><h2>Назначение исполнителя</h2></div>
+        <div class="card__body">
+          <form method="POST" action="/appeals/<%= a.id %>/assign" class="stack">
+            <label class="field">
+              <span class="field__label">Исполнитель</span>
+              <select name="executor_id" required>
+                <option value="">— выберите —</option>
+                <% executors.forEach(e => { %>
+                  <option value="<%= e.id %>" <%= a.executor_id === e.id ? 'selected' : '' %>>
+                    <%= e.full_name || e.name || 'MAX ' + e.max_id %> (в работе: <%= e.active_cnt %>)
+                  </option>
+                <% }) %>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-primary">Назначить</button>
+            <p class="hint">Переназначение переводит обращение в «Переадресовано» и сбрасывает принятие.</p>
+          </form>
+        </div>
+      </div>
+    <% } %>
+  </div>
+</div>
+
+<%- include('../partials/footer') %>

@@ -1,0 +1,39 @@
+<%- include('../partials/header', { pageTitle: 'Сроки' }) %>
+
+<div class="pagehead">
+  <h1>Настройки сроков</h1>
+</div>
+<p class="hint lead">
+  Новые значения применяются только к новым обращениям: сроки уже поданных
+  обращений не пересчитываются (D10). Все значения — целые числа больше нуля.
+</p>
+
+<div class="card form-card">
+  <form method="POST" action="/settings" class="card__body form-stack">
+    <label class="field">
+      <span class="field__label">Срок ответа, календарных дней</span>
+      <input name="response_days" type="number" min="1" required value="<%= settings.response_days %>" />
+      <span class="hint">От даты создания обращения до дедлайна ответа</span>
+    </label>
+    <label class="field">
+      <span class="field__label">Срок первой реакции, часов</span>
+      <input name="first_reaction_hours" type="number" min="1" required value="<%= settings.first_reaction_hours %>" />
+      <span class="hint">Ориентир в карточке; автоматической эскалации по нему нет</span>
+    </label>
+    <label class="field">
+      <span class="field__label">Предупреждать о дедлайне, дней</span>
+      <input name="deadline_warn_days" type="number" min="1" required value="<%= settings.deadline_warn_days %>" />
+      <span class="hint">За сколько дней до дедлайна исполнителю уходит одно уведомление</span>
+    </label>
+    <label class="field">
+      <span class="field__label">Закрывать без оценки через, дней</span>
+      <input name="rating_timeout_days" type="number" min="1" required value="<%= settings.rating_timeout_days %>" />
+      <span class="hint">После перехода в «Ответ дан», если гражданин не поставил оценку</span>
+    </label>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Сохранить</button>
+    </div>
+  </form>
+</div>
+
+<%- include('../partials/footer') %>

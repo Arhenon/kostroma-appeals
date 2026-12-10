@@ -1,0 +1,91 @@
+<%- include('../partials/header', { pageTitle: 'Симулятор подачи' }) %>
+
+<div class="pagehead">
+  <h1>Симулятор подачи обращения</h1>
+  <span class="tag tag--warn">DEV_TOOLS=1</span>
+</div>
+<p class="hint lead">
+  Страница для демонстрации жизненного цикла без бота: подаёт обращение от имени
+  демо-гражданина через тот же AppealService.create и оценку через RatingService.
+</p>
+
+<div class="tk-grid">
+  <div class="tk-col">
+    <div class="card">
+      <div class="card__head"><h2>Подать обращение</h2></div>
+      <form method="POST" action="/dev/simulate/appeal" class="card__body form-stack">
+        <label class="field">
+          <span class="field__label">Гражданин</span>
+          <select name="citizen_id" required>
+            <option value="">— выберите —</option>
+            <% citizens.forEach(c => { %>
+              <option value="<%= c.id %>"><%= c.full_name || c.name || ('MAX ' + c.max_id) %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Подкатегория</span>
+          <select name="subcategory_id" required>
+            <option value="">— выберите —</option>
+            <% subcategories.forEach(s => { %>
+              <option value="<%= s.id %>"><%= s.category_name %> · <%= s.name %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Описание</span>
+          <textarea name="description" rows="5" required maxlength="2000"></textarea>
+        </label>
+        <label class="field">
+          <span class="field__label">Адрес (если не брать из профиля)</span>
+          <input name="address" />
+        </label>
+        <label class="field">
+          <span class="field__label">Дата события</span>
+          <input name="event_at" type="date" />
+        </label>
+        <button type="submit" class="btn btn-primary">Создать обращение</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="tk-col">
+    <div class="card">
+      <div class="card__head"><h2>Поставить оценку</h2></div>
+      <form method="POST" action="/dev/simulate/rating" class="card__body form-stack">
+        <label class="field">
+          <span class="field__label">Гражданин (автор)</span>
+          <select name="citizen_id" required>
+            <option value="">— выберите —</option>
+            <% citizens.forEach(c => { %>
+              <option value="<%= c.id %>"><%= c.full_name || c.name || ('MAX ' + c.max_id) %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Обращение в статусе «Ответ дан»</span>
+          <select name="appeal_id" required>
+            <option value="">— выберите —</option>
+            <% answered.forEach(a => { %>
+              <option value="<%= a.id %>"><%= a.reg_number %> · <%= a.category_name %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Оценка</span>
+          <select name="value" required>
+            <option value="satisfied">Удовлетворён</option>
+            <option value="unsatisfied">Не удовлетворён</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Комментарий</span>
+          <textarea name="comment" rows="2"></textarea>
+        </label>
+        <button type="submit" class="btn btn-primary">Сохранить оценку</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<%- include('../partials/footer') %>

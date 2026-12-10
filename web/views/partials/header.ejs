@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title><%= typeof pageTitle !== 'undefined' ? pageTitle : 'Админ-панель' %></title>
+  <title><%= typeof pageTitle !== 'undefined' ? pageTitle : 'Обращения граждан' %></title>
   <meta name="color-scheme" content="light dark" />
   <%# Тема ставится до первой отрисовки: иначе при тёмной теме каждая страница
       сначала вспыхивала бы белым. Без сохранённого выбора — как в системе %>
@@ -11,29 +11,41 @@
   if (!('onpagereveal' in window)) document.documentElement.classList.add('no-vt');</script>
   <link rel="preload" href="/fonts/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style-additions.css" />
   <script src="/app.js" defer></script>
 </head>
 <body>
 <%- include('icons') %>
 <%
-  // Разделы верхнего меню. На телефоне вместо него нижнее — оно в footer.ejs
-  const NAV = [
-    { href: '/tickets', icon: 'i-inbox', label: 'Заявки' },
-    { href: '/refs',    icon: 'i-book',  label: 'Справочники' },
-    { href: '/qr',      icon: 'i-qr',    label: 'QR-коды' },
-    { href: '/users',   icon: 'i-users', label: 'Пользователи' },
+  const nav = [
+    { href: '/appeals', icon: 'i-inbox', label: 'Обращения',
+      badge: user && user.role === 'moderator' ? navCounts.new
+        : user && user.role === 'admin' ? navCounts.unassigned
+        : user && user.role === 'executor' ? navCounts.load : 0 },
   ];
+  if (user && user.role === 'admin') {
+    nav.push(
+      { href: '/users',    icon: 'i-users',    label: 'Пользователи' },
+      { href: '/routing',  icon: 'i-route',    label: 'Маршрутизация' },
+      { href: '/refs',     icon: 'i-book',     label: 'Справочники' },
+      { href: '/settings', icon: 'i-sliders',  label: 'Сроки' },
+      { href: '/stats',    icon: 'i-chart',    label: 'Статистика' },
+      { href: '/audit',    icon: 'i-shield',   label: 'Журнал' },
+    );
+  }
+  const displayName = user ? (user.full_name || user.name || account.login) : '';
 %>
-<% if (admin) { %>
+<% if (user) { %>
 <header class="topbar">
-  <a href="/tickets" class="brand">
-    <span class="brand__mark"><svg class="icon" aria-hidden="true"><use href="#i-tool"></use></svg></span>
-    <span>Поддержка <small>админка</small></span>
+  <a href="/appeals" class="brand">
+    <span class="brand__mark"><svg class="icon" aria-hidden="true"><use href="#i-inbox"></use></svg></span>
+    <span>Обращения граждан <small>Костромская область</small></span>
   </a>
   <nav class="nav" aria-label="Разделы">
-    <% NAV.forEach(n => { %>
+    <% nav.forEach(n => { %>
       <a href="<%= n.href %>" <%- urlPath.startsWith(n.href) ? 'aria-current="page"' : '' %>>
         <svg class="icon" aria-hidden="true"><use href="#<%= n.icon %>"></use></svg><%= n.label %>
+        <% if (n.badge) { %><span class="badge"><%= n.badge %></span><% } %>
       </a>
     <% }) %>
   </nav>
@@ -44,8 +56,9 @@
     <a href="/password" class="iconbtn" title="Сменить пароль" aria-label="Сменить пароль">
       <svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>
     </a>
-    <span class="user" title="Вы вошли как <%= admin.login %>">
-      <span class="avatar"><%= initials(admin.login) %></span><span class="user__name"><%= admin.login %></span>
+    <span class="user" title="Вы вошли как <%= displayName %>">
+      <span class="avatar"><%= initials(displayName) %></span>
+      <span class="user__name"><%= displayName %><small><%= roleLabel[user.role] || user.role %></small></span>
     </span>
     <form method="POST" action="/logout" class="logout">
       <button class="iconbtn" type="submit" title="Выйти" aria-label="Выйти">

@@ -1,116 +1,113 @@
 <%- include('../partials/header', { pageTitle: 'Пользователи' }) %>
 
-<%
-  const ROLE = { user: 'Пользователь', executor: 'Исполнитель', admin: 'Админ' };
-%>
-
 <div class="pagehead">
-  <h1>Пользователи</h1>
+  <h1>Пользователи и роли</h1>
   <span class="count mono"><%= users.length %></span>
-  <label class="search pagehead__search">
-    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
-    <input type="search" placeholder="Имя, категория или MAX ID" aria-label="Поиск пользователя" data-user-search />
-  </label>
 </div>
 <p class="hint lead">
-  Здесь все, кто хоть раз нажал «Старт» в боте. Чтобы человек получал заявки на исполнение,
-  сделайте его исполнителем и отметьте группы неисправностей.
+  Роль проверяется при каждом действии. Блокировка закрывает доступ немедленно.
+  Веб-пароль выдаётся один раз — сохраните его и передайте сотруднику.
 </p>
 
-<div class="users-wrap">
-  <div class="card tbl" id="user-rows">
-    <div class="ur ur--head" aria-hidden="true">
-      <span>Имя</span><span>Роль</span><span>Группы</span><span title="Незакрытые заявки на человеке">В работе</span><span></span>
-    </div>
-    <% if (!users.length) { %>
-      <div class="empty">Никто ещё не запускал бота</div>
-    <% } %>
-    <% users.forEach(u => { %>
-      <a class="ur" href="/users?u=<%= u.id %>" data-user="<%= u.id %>"
-         <%- selected && selected.id === u.id ? 'aria-current="true"' : '' %>
-         data-search="<%= [u.name, u.category, u.max_id].filter(Boolean).join(' ').toLowerCase() %>">
-        <span class="u-name">
-          <span class="avatar" aria-hidden="true"><%= initials(u.name || u.max_id) %></span>
-          <span class="u-name__text"><b><%= u.name || '(без имени)' %></b><small><%= u.category || 'MAX ' + u.max_id %></small></span>
-        </span>
-        <span class="u-role role role--<%= u.role %>"><%= ROLE[u.role] || u.role %></span>
-        <span class="u-tags">
-          <% if (u.groups_list) { %>
-            <% u.groups_list.split(', ').forEach(g => { %><span class="tag"><%= g %></span><% }) %>
-          <% } else { %>
-            <span class="muted">—</span>
-          <% } %>
-        </span>
-        <span class="u-load mono"><%= u.role === 'user' ? '' : u.active_cnt %></span>
-        <svg class="icon chev" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
-      </a>
-    <% }) %>
-    <div class="empty" data-search-empty hidden>Никого не нашлось</div>
+<form method="GET" action="/users" class="card filters">
+  <div class="filters__row">
+    <label class="field">
+      <span class="field__label">Поиск</span>
+      <input type="search" name="q" value="<%= filters.q %>" placeholder="Имя, ник, MAX ID" />
+    </label>
+    <label class="field">
+      <span class="field__label">Роль</span>
+      <select name="role">
+        <option value="">Все роли</option>
+        <% roles.forEach(r => { %>
+          <option value="<%= r %>" <%= filters.role === r ? 'selected' : '' %>><%= ROLE_LABEL[r] %></option>
+        <% }) %>
+      </select>
+    </label>
+    <button type="submit" class="btn btn-primary">Показать</button>
+    <a href="/users" class="btn btn-ghost">Сбросить</a>
   </div>
+</form>
 
-  <aside class="card drawer <%= selected ? 'is-open' : '' %>" id="user-drawer" data-live-part="drawer" aria-label="Карточка пользователя">
-    <% if (!selected) { %>
-      <div class="drawer__empty">
-        <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
-        Выберите человека в списке — здесь можно сменить роль и группы.
-      </div>
-    <% } else { const s = selected; const links = linksByUser[s.id]; %>
-      <form method="POST" action="/users/<%= s.id %>/save" class="drawer__form">
-        <div class="drawer__head">
-          <span class="avatar" aria-hidden="true"><%= initials(s.name || s.max_id) %></span>
-          <div>
-            <b><%= s.name || '(без имени)' %></b>
-            <span class="hint"><%= s.category || 'без категории' %> · MAX ID <span class="mono"><%= s.max_id %></span></span>
-          </div>
-          <a href="/users" class="iconbtn drawer__close" data-drawer-close aria-label="Закрыть">
-            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
-          </a>
-        </div>
-        <div class="drawer__body">
-          <div class="field">
-            <span class="field__label" id="role-label">Роль</span>
-            <div class="seg seg--full" role="radiogroup" aria-labelledby="role-label">
-              <% Object.entries(ROLE).forEach(([code, label]) => { %>
-                <label class="seg__opt">
-                  <input type="radio" name="role" value="<%= code %>" <%= s.role === code ? 'checked' : '' %> />
-                  <span><%= label %></span>
-                </label>
-              <% }) %>
-            </div>
-          </div>
-
-          <%# Группы есть только у исполнителей и админов — блок прячется CSS,
-              когда выбрана роль «Пользователь» %>
-          <div class="drawer__groups">
-            <div class="sect-title">Группы неисправностей</div>
-            <div class="checks">
-              <% groups.forEach(g => { %>
-                <label class="check">
-                  <input type="checkbox" name="group_ids" value="<%= g.id %>" <%= links && links.has(g.id) ? 'checked' : '' %> />
-                  <span><%= g.name %></span>
-                </label>
-              <% }) %>
-            </div>
-            <p class="hint">Заявки из отмеченных групп будут приходить этому человеку в MAX.</p>
-          </div>
-          <p class="hint drawer__nogroups">У пользователя нет групп: заявки на исполнение ему не приходят.</p>
-
-          <p class="hint">
-            <% if (s.role !== 'user') { %>Незакрытых заявок на нём: <b class="mono"><%= s.active_cnt %></b>. <% } %>
-            В боте с <%= fmtDate(s.created_at) %>.
-          </p>
-        </div>
-        <div class="drawer__foot">
-          <a href="/users" class="btn btn-ghost" data-drawer-close>Отмена</a>
-          <button type="submit" class="btn btn-primary">
-            <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Сохранить
-          </button>
-        </div>
-      </form>
-    <% } %>
-  </aside>
+<div class="card form-card">
+  <div class="card__head"><h2>Назначить роль по MAX ID или нику</h2></div>
+  <form method="POST" action="/users/role" class="card__body filters__row">
+    <label class="field">
+      <span class="field__label">MAX ID</span>
+      <input name="max_id" inputmode="numeric" placeholder="900000101" />
+    </label>
+    <label class="field">
+      <span class="field__label">или ник</span>
+      <input name="username" placeholder="username" />
+    </label>
+    <label class="field">
+      <span class="field__label">Роль</span>
+      <select name="role" required>
+        <% roles.forEach(r => { %><option value="<%= r %>"><%= ROLE_LABEL[r] %></option><% }) %>
+      </select>
+    </label>
+    <button type="submit" class="btn btn-primary">Сохранить</button>
+  </form>
+  <div class="hint" style="padding:0 16px 16px">
+    Если пользователя с таким MAX ID ещё нет, будет создана заготовка — бот найдёт её позже.
+    По нику можно назначить только того, кто уже запускал бота.
+  </div>
 </div>
 
-<div class="scrim" data-scrim></div>
+<div class="card">
+  <div class="table-wrap">
+    <table class="grid grid--users">
+      <thead>
+        <tr><th>Пользователь</th><th>Роль</th><th>MAX ID</th><th>Веб-доступ</th><th>Нагрузка</th><th>Действия</th></tr>
+      </thead>
+      <tbody>
+        <% if (!users.length) { %>
+          <tr><td colspan="6" class="muted center">Никого не нашлось</td></tr>
+        <% } %>
+        <% users.forEach(u => { const name = u.full_name || u.name || u.max_username || ('MAX ' + (u.max_id || u.id)); %>
+          <tr class="<%= u.is_blocked ? 'row--blocked' : '' %>">
+            <td>
+              <span class="avatar" aria-hidden="true"><%= initials(name) %></span>
+              <b><%= name %></b>
+              <% if (u.is_blocked) { %><span class="tag tag--danger">заблокирован</span><% } %>
+            </td>
+            <td><span class="role role--<%= u.role %>"><%= ROLE_LABEL[u.role] || u.role %></span></td>
+            <td class="mono"><%= u.max_id || '—' %><% if (u.max_username) { %><div class="muted">@<%= u.max_username %></div><% } %></td>
+            <td>
+              <% if (u.web_login) { %>
+                <span class="mono"><%= u.web_login %></span>
+                <% if (u.must_change_password) { %><div class="tag tag--warn">пароль не сменён</div><% } %>
+              <% } else { %>
+                <span class="muted">нет</span>
+              <% } %>
+            </td>
+            <td class="mono"><%= u.role === 'executor' ? u.active_cnt : '—' %></td>
+            <td class="actions-col">
+              <form method="POST" action="/users/role" class="inline-form">
+                <input type="hidden" name="user_id" value="<%= u.id %>" />
+                <select name="role" aria-label="Роль пользователя">
+                  <% roles.forEach(r => { %><option value="<%= r %>" <%= u.role === r ? 'selected' : '' %>><%= ROLE_LABEL[r] %></option><% }) %>
+                </select>
+                <button type="submit" class="btn btn-sm">Роль</button>
+              </form>
+
+              <form method="POST" action="/users/<%= u.id %>/block" class="inline-form">
+                <input type="hidden" name="blocked" value="<%= u.is_blocked ? '0' : '1' %>" />
+                <button type="submit" class="btn btn-sm <%= u.is_blocked ? '' : 'btn-danger' %>">
+                  <%= u.is_blocked ? 'Разблокировать' : 'Заблокировать' %>
+                </button>
+              </form>
+
+              <form method="POST" action="/users/<%= u.id %>/web-access" class="inline-form">
+                <input name="login" placeholder="логин" value="<%= u.web_login || (u.max_username || u.max_id || ('user' + u.id)) %>" aria-label="Логин для веб-доступа" required />
+                <button type="submit" class="btn btn-sm"><%= u.web_login ? 'Сбросить пароль' : 'Выдать доступ' %></button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
 
 <%- include('../partials/footer') %>

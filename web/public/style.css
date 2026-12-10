@@ -1,6 +1,5 @@
 /* ==========================================================================
-   Админ-панель заявок. Палитра прежняя: синий #2563eb и цвета статусов;
-   тёмно-синий #12305c — с QR-наклейки, на нём построена тёмная тема.
+   Админ-панель обращений. Палитра прежняя: синий #2563eb и цвета статусов.
    Тема: как в системе, либо выбранная кнопкой в шапке (html[data-theme]).
    ========================================================================== */
 
@@ -169,7 +168,7 @@ b, strong { font-weight: 600; }
 html.no-vt .container { animation: fade-in .25s var(--ease-out); }
 
 /* Переходы внутри панели без перезагрузки (/app.js ставит html[data-nav]).
-   Вглубь (список → заявка) страница въезжает справа, обратно — слева */
+   Вглубь (список → обращение) страница въезжает справа, обратно — слева */
 html[data-nav="forward"]::view-transition-old(root) { animation: .16s ease-in both vt-out-left; }
 html[data-nav="forward"]::view-transition-new(root) { animation: .32s var(--ease-out) both vt-in-right; }
 html[data-nav="back"]::view-transition-old(root)    { animation: .16s ease-in both vt-out-right; }
@@ -182,7 +181,7 @@ html[data-nav="back"]::view-transition-new(root)    { animation: .32s var(--ease
    бегунок раздела успевает переехать к новому пункту прямо во время перехода */
 html[data-nav]::view-transition-old(topbar), html[data-nav]::view-transition-old(bottomnav) { display: none; }
 html[data-nav]::view-transition-new(topbar), html[data-nav]::view-transition-new(bottomnav) { animation: none; }
-/* Номер и статус заявки перелетают между строкой списка и шапкой карточки.
+/* Номер и статус обращения перелетают между строкой списка и шапкой карточки.
    Снимки не растягиваем под размер рамки — мелкий номер из строки размывался бы,
    пока растёт до заголовка. Летят в своём размере и сменяют друг друга по пути */
 ::view-transition-group(tk-no), ::view-transition-group(tk-pill) { animation-duration: .38s; animation-timing-function: var(--ease-out); }
@@ -338,7 +337,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 .urg--low { color: var(--ok); }
 .urg--high { color: var(--warn); }
 .urg--critical { color: var(--danger); }
-/* В шапке заявки огонёк у «Срочно» подрагивает, как пламя */
+/* В шапке обращения огонёк у «Срочно» подрагивает, как пламя */
 .tk-head .urg--critical .icon { transform-origin: 50% 90%; animation: flicker-icon 1.4s ease-in-out infinite; }
 @keyframes flicker-icon {
   0%, 100% { transform: scale(1, 1); } 20% { transform: scale(.94, 1.08) rotate(-3deg); }
@@ -425,7 +424,7 @@ a.tag:hover { text-decoration: none; color: var(--text); }
 .toolbar .sheet__grab, .toolbar .sheet__head, .toolbar .sheet__foot [data-sheet-close] { display: none; }
 .toolbar .sheet__foot { display: contents; }
 .filterbtn { display: none; position: relative; }
-/* Точка на кнопке фильтров: на телефоне корпус и группа спрятаны в шторку,
+/* Точка на кнопке фильтров: на телефоне категория и исполнитель спрятаны в шторку,
    и без неё не видно, что фильтр включён */
 .filterbtn::after {
   content: ''; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%;
@@ -487,7 +486,7 @@ a.tr:hover .chev { color: var(--text-2); transform: translateX(2px); }
 .sheet__head h2 { font-size: 17px; font-weight: 650; }
 .sheet__foot { display: flex; gap: 8px; }
 
-/* ============ Карточка заявки ============ */
+/* ============ Карточка обращения ============ */
 .back { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 500; margin-bottom: 12px; }
 .back:hover { color: var(--text); text-decoration: none; }
 .tk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
@@ -719,7 +718,7 @@ a.ur:hover .chev { color: var(--text-2); transform: translateX(2px); }
 .empty-card .icon { width: 28px; height: 28px; color: var(--text-3); }
 tr.is-editing td { background: var(--accent-soft); }
 
-/* ============ Таблицы (справочники, QR) ============ */
+/* ============ Таблицы (справочники) ============ */
 .grid {
   width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow);
@@ -732,7 +731,7 @@ tr.is-editing td { background: var(--accent-soft); }
 .grid td.actions > * + * { margin-left: 4px; }
 .grid img { border-radius: 4px; background: #fff; }
 
-/* Строка фильтров на странице QR */
+/* Строка фильтров на странице справочника */
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; padding: 12px; }
 .filters select { width: auto; flex: 1 1 170px; min-width: 0; }
 .filters input[type=search], .filters input[type=text] { flex: 2 1 240px; width: auto; min-width: 0; }
@@ -838,7 +837,7 @@ tr.is-editing td { background: var(--accent-soft); }
   .tk-range__when { width: 100%; }
   .tk-range__when select, .tk-range__when input[type=date] { flex: 1 1 0; min-width: 0; width: 100%; }
 
-  /* Фильтры: поиск во всю ширину, корпус/группа/срочность — в шторке снизу */
+  /* Фильтры: поиск во всю ширину, категория/исполнитель/период — в шторке снизу */
   .toolbar { flex-wrap: nowrap; }
   .toolbar .search { flex: 1 1 auto; }
   .filterbtn { display: inline-flex; flex: none; }
@@ -855,7 +854,7 @@ tr.is-editing td { background: var(--accent-soft); }
   .toolbar .sheet .field__label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   .sheet__foot .btn-primary { flex: 1; }
 
-  /* Строка заявки → компактная карточка в три строки */
+  /* Строка обращения → компактная карточка в три строки */
   .tbl { background: transparent; border: 0; box-shadow: none; display: grid; gap: 8px; overflow: visible; }
   .tr--head { display: none; }
   .tr, .tr:first-child {
@@ -880,7 +879,7 @@ tr.is-editing td { background: var(--accent-soft); }
   .tfoot__range { width: 100%; text-align: center; }
   .empty { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 
-  /* Карточка заявки */
+  /* Карточка обращения */
   .statusbar__label { display: none; }
   .stbtn { height: 40px; }
   .card__head, .card__body { padding-inline: 14px; }
@@ -912,7 +911,7 @@ tr.is-editing td { background: var(--accent-soft); }
   .drawer__close { display: grid; }
   .checks { grid-template-columns: 1fr; }
 
-  /* Таблицы справочников и QR → карточки, подписи из data-label */
+  /* Таблицы справочников → карточки, подписи из data-label */
   .grid { background: transparent; border: 0; box-shadow: none; border-radius: 0; overflow: visible; }
   .grid thead { display: none; }
   .grid tbody, .grid tr, .grid td { display: block; width: 100%; }

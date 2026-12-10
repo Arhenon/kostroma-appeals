@@ -1,0 +1,108 @@
+/* ==========================================================================
+   Обращения граждан: дополнения к прежней теме.
+   Добавляются в конец, чтобы не переписывать исходные стили панели.
+   ========================================================================== */
+
+/* Статусы новой предметной области. Фон — мягкий цвет темы, текст — тёмный:
+   читается и на светлой, и на тёмной подложке. */
+[data-st="new"]             { --pill-bg: #dbeafe; --pill-fg: #1e40af; --pill-dot: #3b82f6; }
+[data-st="in_work"]         { --pill-bg: #fef3c7; --pill-fg: #92400e; --pill-dot: #f59e0b; }
+[data-st="rejected"]        { --pill-bg: #fee2e2; --pill-fg: #991b1b; --pill-dot: #ef4444; }
+[data-st="info_requested"]  { --pill-bg: #ede9fe; --pill-fg: #5b21b6; --pill-dot: #8b5cf6; }
+[data-st="answer_preparing"]{ --pill-bg: #cffafe; --pill-fg: #155e75; --pill-dot: #06b6d4; }
+[data-st="approved"]        { --pill-bg: #d1fae5; --pill-fg: #065f46; --pill-dot: #10b981; }
+[data-st="answered"]        { --pill-bg: #d1fae5; --pill-fg: #065f46; --pill-dot: #10b981; }
+[data-st="closed"]          { --pill-bg: #eceff3; --pill-fg: #475467; --pill-dot: #98a2b3; }
+[data-st="forwarded"]       { --pill-bg: #ffedd5; --pill-fg: #9a3412; --pill-dot: #f97316; }
+
+/* Бейдж ожидания в навигации */
+.badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; margin-left: 5px;
+  border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-size: 11px; font-weight: 600; line-height: 1;
+}
+
+/* Роли в списке пользователей */
+.role { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px;
+  background: var(--surface-3); color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+.role--citizen { color: var(--text-2); }
+.role--moderator { background: var(--accent-soft); color: var(--accent-text); }
+.role--executor { background: var(--st-in_work-bg); color: var(--st-in_work-fg); }
+.role--admin { background: var(--st-answered-bg, #d1fae5); color: var(--st-answered-fg, #065f46); }
+
+/* Раскладка страниц */
+.table-wrap { width: 100%; overflow-x: auto; }
+.grid { width: 100%; border-collapse: collapse; }
+.grid th, .grid td { padding: 10px 12px; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--border); font-size: 14px; }
+.grid th { color: var(--text-3); font-weight: 600; font-size: 12.5px; text-transform: uppercase;
+  letter-spacing: .02em; white-space: nowrap; }
+.grid tbody tr:hover { background: var(--surface-2); }
+.grid .center, .center { text-align: center; }
+.grid--appeals td:first-child { white-space: nowrap; }
+.grid--users .actions-col { min-width: 320px; }
+.grid--audit td:last-child { max-width: 380px; word-break: break-word; }
+.grid--routing th.center, .grid--routing td.center { text-align: center; }
+.grid--refs td { border-bottom: 1px solid var(--border); }
+
+.ellipsis { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.text-danger { color: var(--danger); }
+.row--overdue { background: var(--danger-soft); }
+.row--blocked { opacity: .65; }
+.tag--danger { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-line); }
+
+/* Фильтры */
+.filters { padding: 14px 16px; margin-bottom: 16px; }
+.filters__row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.filters__row .field { min-width: 170px; flex: 1 1 170px; }
+.filters__row .field input, .filters__row .field select { width: 100%; }
+.filters__row .check { flex: 0 0 auto; padding-bottom: 10px; }
+.field--narrow { max-width: 120px; }
+.narrow { max-width: 90px; }
+.inline-form { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.inline-form.grow { flex: 1 1 auto; }
+.inline-form input[type="text"], .inline-form input:not([type]) { min-width: 180px; }
+.add-sub { margin-top: 10px; }
+.actions-col { display: flex; flex-direction: column; gap: 6px; }
+.grow { flex: 1 1 auto; }
+
+/* Карточка обращения */
+.attachments { list-style: none; padding: 0; margin: 8px 0 14px; display: flex; flex-wrap: wrap; gap: 12px; }
+.attachments li { display: flex; align-items: center; gap: 6px; }
+.thumb { width: 120px; height: 90px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--border); display: block; }
+.answer-block { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.answer-block:last-child { border-bottom: 0; }
+.rating-box { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); }
+
+/* Статистика */
+.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px; }
+.stat-card__label { color: var(--text-3); font-size: 12.5px; }
+.stat-card__value { font-size: 26px; line-height: 1.1; }
+.stat-card__value small { font-size: 13px; color: var(--text-3); font-weight: 500; }
+.bars { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.bars li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.bars__label { width: 88px; color: var(--text-3); flex: 0 0 auto; }
+.bars__track { flex: 1 1 auto; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.bars__fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; }
+.pager__links { display: inline-flex; gap: 8px; }
+.btn-block { width: 100%; justify-content: center; }
+
+/* Справочники */
+.ref-category { margin-bottom: 16px; }
+.ref-category.is-hidden { opacity: .75; }
+.ref-category .card__head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* Формы в таблицах */
+.grid select { max-width: 160px; }
+.grid input:not([type="checkbox"]):not([type="radio"]) { max-width: 220px; }
+.grid--routing input[type="checkbox"] { width: 18px; height: 18px; }
+
+@media (max-width: 760px) {
+  .filters__row { flex-direction: column; align-items: stretch; }
+  .filters__row .field { min-width: 0; }
+  .grid--users .actions-col { min-width: 0; }
+  .inline-form input:not([type]) { min-width: 0; width: 100%; }
+}

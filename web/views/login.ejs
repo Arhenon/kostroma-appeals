@@ -2,21 +2,15 @@
 
 <div class="login-box">
   <div class="login-brand">
-    <span class="brand__mark"><svg class="icon" aria-hidden="true"><use href="#i-tool"></use></svg></span>
-    <span>Поддержка <small>админка</small></span>
+    <span class="brand__mark"><svg class="icon" aria-hidden="true"><use href="#i-inbox"></use></svg></span>
+    <span>Обращения граждан <small>Костромская область</small></span>
   </div>
   <h1>Вход в панель</h1>
   <% if (error) { %>
     <div class="error" role="alert"><%= error %></div>
   <% } %>
-  <% if (typeof oldPassword !== 'undefined' && oldPassword) { %>
-    <div class="alert-warn" role="alert">
-      <svg class="icon icon-lg" aria-hidden="true"><use href="#i-key"></use></svg>
-      <div>
-        <b>Это старый пароль — его сменили.</b><br />
-        Новый пароль попросите у администратора панели.
-      </div>
-    </div>
+  <% if (typeof blocked !== 'undefined' && blocked && !error) { %>
+    <div class="error" role="alert">Учётная запись заблокирована. Обратитесь к администратору.</div>
   <% } %>
   <form method="POST" action="/login" autocomplete="off" class="form-stack">
     <label class="field">
@@ -29,6 +23,7 @@
     </label>
     <button type="submit" class="btn btn-primary">Войти</button>
   </form>
+  <div class="hint center">Доступ выдаёт администратор. Граждане подают обращения через бота MAX.</div>
 </div>
 
 <%- include('partials/footer') %>

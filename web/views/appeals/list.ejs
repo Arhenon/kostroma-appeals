@@ -1,0 +1,155 @@
+<%- include('../partials/header', { pageTitle: 'Обращения' }) %>
+
+<%
+  const isExecutor = user.role === 'executor';
+  const isAdmin = user.role === 'admin';
+  const nowTs = Date.now();
+  const activeStatuses = ['new','in_work','info_requested','answer_preparing','forwarded'];
+  const isOverdue = (a) => activeStatuses.includes(a.status) && a.deadline_at && new Date(a.deadline_at).getTime() < nowTs;
+  const tabs = isExecutor ? [] : isAdmin ? [
+    { code: 'all', label: 'Все', count: null },
+  ] : [
+    { code: 'new', label: 'Новые', count: counts.new },
+    { code: 'approval', label: 'На согласовании', count: counts.approval },
+    { code: 'all', label: 'Все', count: null },
+  ];
+%>
+
+<div class="pagehead">
+  <h1>Обращения</h1>
+  <span class="count mono"><%= appeals.length %></span>
+  <% if (isExecutor) { %>
+    <span class="tag tag--warn" title="Активных обращений на исполнителе">Нагрузка: <b class="mono"><%= load %></b></span>
+  <% } else if (isAdmin) { %>
+    <a class="tag" href="/appeals?unassigned=1" title="Обращения без исполнителя">Без исполнителя: <b class="mono"><%= counts.unassigned %></b></a>
+    <a class="tag tag--danger" href="/appeals?overdue=1" title="Просроченные обращения">Просрочено: <b class="mono"><%= counts.overdue %></b></a>
+  <% } %>
+</div>
+
+<% if (tabs.length) { %>
+<nav class="tabs hscroll" aria-label="Очередь">
+  <% tabs.forEach(t => { %>
+    <a href="/appeals?tab=<%= t.code %>" <%- tab === t.code ? 'aria-current="page"' : '' %>>
+      <%= t.label %><% if (t.count) { %> <span class="badge"><%= t.count %></span><% } %>
+    </a>
+  <% }) %>
+</nav>
+<% } %>
+
+<form method="GET" action="/appeals" class="card filters">
+  <input type="hidden" name="tab" value="<%= tab %>" />
+  <div class="filters__row">
+    <label class="field">
+      <span class="field__label">Категория</span>
+      <select name="category_id">
+        <option value="">Все категории</option>
+        <% categories.forEach(c => { %>
+          <option value="<%= c.id %>" <%= String(filter.category_id) === String(c.id) ? 'selected' : '' %>><%= c.name %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="field">
+      <span class="field__label">Подкатегория</span>
+      <select name="subcategory_id">
+        <option value="">Все подкатегории</option>
+        <% subcategories.forEach(s => { %>
+          <option value="<%= s.id %>" <%= String(filter.subcategory_id) === String(s.id) ? 'selected' : '' %>><%= s.category_name %> · <%= s.name %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="field">
+      <span class="field__label">Статус</span>
+      <select name="status">
+        <option value="">Любой статус</option>
+        <% Object.entries(STATUS_LABEL).forEach(([code, label]) => { %>
+          <option value="<%= code %>" <%= filter.status.includes(code) ? 'selected' : '' %>><%= label %></option>
+        <% }) %>
+      </select>
+    </label>
+    <% if (!isExecutor) { %>
+    <label class="field">
+      <span class="field__label">Исполнитель</span>
+      <select name="executor_id">
+        <option value="">Все исполнители</option>
+        <% executors.forEach(e => { %>
+          <option value="<%= e.id %>" <%= String(filter.executor_id) === String(e.id) ? 'selected' : '' %>><%= e.full_name || e.name || 'MAX ' + e.max_id %></option>
+        <% }) %>
+      </select>
+    </label>
+    <% } %>
+    <label class="field">
+      <span class="field__label">Период</span>
+      <select name="range">
+        <% [['all','За всё время'],['month','Месяц'],['period','Период']].forEach(([code,label]) => { %>
+          <option value="<%= code %>" <%= filter.range === code ? 'selected' : '' %>><%= label %></option>
+        <% }) %>
+      </select>
+    </label>
+  </div>
+  <div class="filters__row">
+    <label class="field">
+      <span class="field__label">Поиск</span>
+      <input type="search" name="q" value="<%= filter.search || '' %>" placeholder="Рег. номер, ФИО, текст" />
+    </label>
+    <label class="field">
+      <span class="field__label">С даты</span>
+      <input type="date" name="from" value="<%= filter.from || '' %>" />
+    </label>
+    <label class="field">
+      <span class="field__label">По дату</span>
+      <input type="date" name="to" value="<%= filter.to || '' %>" />
+    </label>
+    <% if (!isExecutor) { %>
+      <label class="check"><input type="checkbox" name="unassigned" value="1" <%= filter.unassigned ? 'checked' : '' %> /> <span>Без исполнителя</span></label>
+      <label class="check"><input type="checkbox" name="overdue" value="1" <%= filter.overdue ? 'checked' : '' %> /> <span>Просроченные</span></label>
+    <% } %>
+    <button type="submit" class="btn btn-primary">Показать</button>
+    <a href="/appeals?tab=<%= tab %>" class="btn btn-ghost">Сбросить</a>
+  </div>
+</form>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="grid grid--appeals">
+      <thead>
+        <tr>
+          <th>Рег. номер</th><th>Обращение</th><th>Категория</th><th>Гражданин</th>
+          <th>Статус</th><th>Исполнитель</th><th>Срок</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!appeals.length) { %>
+          <tr><td colspan="7" class="muted center">По этому отбору обращений нет</td></tr>
+        <% } %>
+        <% appeals.forEach(a => { %>
+          <tr class="<%= isOverdue(a) ? 'row--overdue' : '' %>">
+            <td class="mono"><a href="/appeals/<%= a.id %>"><%= a.reg_number %></a></td>
+            <td>
+              <a href="/appeals/<%= a.id %>"><b><%= a.subcategory_name %></b></a>
+              <div class="muted ellipsis"><%= a.description %></div>
+            </td>
+            <td><%= a.category_name %></td>
+            <td><%= a.citizen_full_name || a.citizen_name || ('MAX ' + (a.citizen_max_id || '—')) %></td>
+            <td><span class="pill" data-st="<%= a.status %>"><%= STATUS_LABEL[a.status] || a.status %></span></td>
+            <td>
+              <% if (a.executor_full_name || a.executor_name) { %>
+                <%= a.executor_full_name || a.executor_name %>
+              <% } else { %>
+                <span class="tag tag--warn">Не назначен</span>
+              <% } %>
+            </td>
+            <td>
+              <% if (a.deadline_at) { %>
+                <span class="<%= isOverdue(a) ? 'text-danger' : '' %>"><%= fmtDate(a.deadline_at) %></span>
+                <% if (isOverdue(a)) { %><div class="tag tag--danger">просрочено</div><% } %>
+              <% } else { %>—<% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <div class="tfoot"><span class="tfoot__range"><%= summary %></span></div>
+</div>
+
+<%- include('../partials/footer') %>
