@@ -140,7 +140,7 @@
             </td>
             <td>
               <% if (a.deadline_at) { %>
-                <span class="<%= isOverdue(a) ? 'text-danger' : '' %>"><%= fmtDate(a.deadline_at) %></span>
+                <span class="<%= isOverdue(a) ? 'text-danger' : '' %>"><%= fmtDay(a.deadline_at) %></span>
                 <% if (isOverdue(a)) { %><div class="tag tag--danger">просрочено</div><% } %>
               <% } else { %>—<% } %>
             </td>

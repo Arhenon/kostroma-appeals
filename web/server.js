@@ -142,6 +142,11 @@ export function createWebApp({ services = createServices() } = {}) {
       res.locals.fmtDate = (d) => (d
         ? new Date(d).toLocaleString('ru-RU', { timeZone: MSK })
         : '—');
+      // Только дата: в списках длинное «07.01.2026 17:22:20» не влезает
+      // в колонку срока и уводит таблицу за край.
+      res.locals.fmtDay = (d) => (d
+        ? new Date(d).toLocaleDateString('ru-RU', { timeZone: MSK })
+        : '—');
       res.locals.fmtWhen = fmtWhen;
       res.locals.initials = initials;
       res.locals.devTools = DEV_TOOLS;

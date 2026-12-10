@@ -65,7 +65,17 @@
             </td>
             <td class="mono"><%= r.action %></td>
             <td><%= r.entity_type || '—' %><% if (r.entity_id) { %> <span class="mono">#<%= r.entity_id %></span><% } %></td>
-            <td><%= r.details ? JSON.stringify(r.details) : '—' %></td>
+            <td>
+              <% const detailEntries = r.details && typeof r.details === 'object' && !Array.isArray(r.details)
+                ? Object.entries(r.details) : []; %>
+              <% if (detailEntries.length) { %>
+                <div class="audit-details">
+                  <% detailEntries.forEach(([k, v]) => { %>
+                    <span><b><%= k %>:</b> <%= v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : v %></span>
+                  <% }) %>
+                </div>
+              <% } else { %>—<% } %>
+            </td>
           </tr>
         <% }) %>
       </tbody>

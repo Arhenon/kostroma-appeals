@@ -106,3 +106,100 @@
   .grid--users .actions-col { min-width: 0; }
   .inline-form input:not([type]) { min-width: 0; width: 100%; }
 }
+
+/* ==========================================================================
+   Шапка: меню не должно наезжать на блок пользователя. Навигация занимает
+   свободное место и при нехватке прокручивается, а имя и роль переносятся
+   в две строки и обрезаются по ширине.
+   ========================================================================== */
+.topbar { gap: 14px; padding: 0 16px; }
+.brand { flex: 0 0 auto; }
+.nav {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.nav::-webkit-scrollbar { display: none; }
+.nav a { padding: 7px 9px; }
+.topbar__right { flex: 0 0 auto; margin-left: auto; }
+.user { max-width: 250px; min-width: 0; }
+.user__name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 176px;
+  line-height: 1.18;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user__name small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1500px) {
+  .topbar { gap: 10px; }
+  .brand small { display: none; }
+  .nav a { padding: 7px 8px; }
+  .user__name { max-width: 140px; }
+}
+
+@media (max-width: 1250px) {
+  .user__name small { display: none; }
+  .user__name { max-width: 110px; }
+  .nav a { gap: 5px; padding: 7px 6px; font-size: 14px; }
+  .nav a .icon { width: 16px; height: 16px; }
+}
+
+/* На ноутбуках иконки в меню отдаём подписям: семь разделов должны читаться
+   целиком, а не обрезаться на «Журнале». */
+@media (max-width: 1400px) {
+  .nav a .icon { display: none; }
+  .user__name { max-width: 150px; }
+}
+
+/* ==========================================================================
+   Таблицы: широкая таблица прокручивается внутри карточки, а не режется
+   правым краем. Сроки показываем только датой, журнал — построчно.
+   ========================================================================== */
+.table-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.grid--appeals { min-width: 980px; table-layout: fixed; }
+.grid--appeals td { vertical-align: top; }
+.grid--appeals th:nth-child(1), .grid--appeals td:nth-child(1) { width: 92px; white-space: nowrap; }
+.grid--appeals th:nth-child(2), .grid--appeals td:nth-child(2) { width: 28%; min-width: 0; }
+.grid--appeals th:nth-child(3), .grid--appeals td:nth-child(3) { width: 17%; min-width: 0; }
+.grid--appeals th:nth-child(4), .grid--appeals td:nth-child(4) { width: 13%; min-width: 0; }
+.grid--appeals th:nth-child(5), .grid--appeals td:nth-child(5) { width: 92px; white-space: nowrap; }
+.grid--appeals th:nth-child(6), .grid--appeals td:nth-child(6) { width: 15%; min-width: 0; }
+.grid--appeals th:nth-child(7), .grid--appeals td:nth-child(7) { width: 96px; white-space: nowrap; }
+.grid--appeals .ellipsis { max-width: 100%; }
+.grid--appeals td:nth-child(6) { overflow-wrap: anywhere; }
+
+.grid--audit { min-width: 1000px; }
+.grid--audit td:first-child { white-space: nowrap; }
+.grid--audit td:last-child { width: 38%; max-width: 470px; }
+.audit-details { display: flex; flex-direction: column; gap: 2px; }
+.audit-details span {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.audit-details b { font-weight: 600; color: var(--text-2); }
