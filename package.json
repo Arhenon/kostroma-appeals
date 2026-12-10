@@ -1,7 +1,7 @@
 {
-  "name": "max-support-bot",
+  "name": "kostroma-appeals",
   "version": "1.0.0",
-  "description": "Бот MAX для заявок на ремонт аудиторий + веб-панель администратора",
+  "description": "Система приёма обращений граждан Костромской области: веб-панель модератора, исполнителя и администратора",
   "private": true,
   "main": "index.js",
   "type": "module",
@@ -9,23 +9,25 @@
     "start": "node index.js",
     "seed": "node db/seed.js",
     "demo": "node db/demo.js",
-    "test": "node --test"
+    "test": "node --test --test-concurrency=1 \"test/unit/*.test.js\" \"test/integration/*.test.js\"",
+    "test:trace": "node --test \"test/traceability.test.js\""
   },
   "engines": {
     "node": ">=20"
   },
-  "keywords": [],
+  "keywords": [
+    "appeals",
+    "max",
+    "kostroma"
+  ],
   "author": "K",
   "license": "ISC",
   "dependencies": {
-    "@maxhub/max-bot-api": "^0.2.1",
     "bcryptjs": "^3.0.3",
     "dotenv": "^16.6.1",
     "ejs": "^5.0.2",
     "express": "^5.2.1",
     "express-session": "^1.19.0",
-    "jsqr": "^1.4.0",
-    "pg": "^8.16.3",
-    "qrcode": "^1.5.4"
+    "pg": "^8.16.3"
   }
 }

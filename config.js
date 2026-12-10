@@ -1,29 +1,17 @@
 import 'dotenv/config';
 
-// Токен только из .env. Раньше здесь был запасной токен прямо в коде — с ним
-// любой, кто видел исходники или архив деплоя, мог писать от имени бота и
-// перехватывать сообщения пользователей.
-const botToken = (process.env.BOT_TOKEN || '').trim();
-if (!botToken) {
-  throw new Error('BOT_TOKEN не задан: пропишите токен бота MAX в .env');
-}
-
-// Публичный адрес панели: из него строятся ссылки внутри QR-кодов и кнопка
-// сканера в боте. Камера в браузере работает только по HTTPS (или на localhost),
-// поэтому в бою здесь должен быть https-адрес туннеля/домена.
+// Публичный адрес панели. Из него проверяем, идёт ли приложение по HTTPS
+// (флаг secure у куки и HSTS), и сверяем Origin при защите от CSRF.
 export const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`)
   .replace(/\/+$/, '');
 
-// Ставится в 1, когда URL мини-аппа прописан в кабинете business.max.ru
-// (Чат-боты → бот → Расширенные настройки). Тогда бот шлёт кнопку open_app
-// с нативным сканером MAX, а не ссылку на браузер.
-export const MINIAPP_ENABLED = process.env.MAX_MINIAPP === '1';
+// Только для страницы-симулятора подачи обращения. По умолчанию выключено:
+// в боевом контуре лишних форм быть не должно.
+export const DEV_TOOLS = process.env.DEV_TOOLS === '1';
 
-// Ссылка на бота в MAX (напр. https://max.ru/my_support_bot). Нужна только для
-// страницы, которая открывается при сканировании наклейки обычной камерой телефона.
-export const BOT_LINK = (process.env.BOT_LINK || '').trim();
+// Как часто запускать проверку сроков. В тестах EscalationService получает
+// now параметром, поэтому таймер влияет только на работающее приложение.
+export const ESCALATION_INTERVAL_MIN = Math.max(1, Number(process.env.ESCALATION_INTERVAL_MIN) || 10);
 
-// Подпись в шапке QR-наклейки — чьё это здание
-export const ORG_NAME = (process.env.ORG_NAME || 'Высшая ИТ-школа').trim();
-
-export default botToken;
+// Все даты и границы периодов считаем по Москве, а не по часовому поясу сервера.
+export const TIME_ZONE = 'Europe/Moscow';
