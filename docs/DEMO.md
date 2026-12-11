@@ -4,6 +4,59 @@
 (30 обращений во всех 9 статусах) и демо-учётки есть. После перезагрузки нужно
 только поднять Docker и запустить приложение.
 
+## Если проект клонирован на другом компьютере
+
+В репозитории лежит готовый дамп демо-базы `db/demo-dump.sql`, поэтому данные
+не нужно собирать вручную.
+
+1. Установить зависимости:
+
+```powershell
+cd <папка-проекта>
+npm install
+copy .env.example .env
+```
+
+2. В `.env` указать доступ к PostgreSQL и включить симулятор:
+
+```dotenv
+PG_HOST=localhost
+PG_PORT=5432
+PG_USER=appeals
+PG_PASSWORD=appeals
+PG_DB=appeals
+DEV_TOOLS=1
+SESSION_SECRET=<любая-длинная-строка>
+```
+
+3. Создать роль и базу, если их ещё нет:
+
+```powershell
+docker exec -it postgres psql -U postgres -c "CREATE ROLE appeals LOGIN PASSWORD 'appeals';"
+docker exec -it postgres psql -U postgres -c "CREATE DATABASE appeals OWNER appeals;"
+```
+
+Если контейнера `postgres` нет:
+
+```powershell
+docker run -d --name postgres -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:15.3
+```
+
+4. Восстановить демо-базу одной командой:
+
+```powershell
+npm run demo:restore
+```
+
+5. Запустить:
+
+```powershell
+npm start
+```
+
+После восстановления логины те же: `admin` / `AdminDemo2026!`, сотрудники —
+`moderator1`, `moderator2`, `executor1`…`executor5` / `demo12345`.
+
 ## 1. Запуск после включения компьютера
 
 1. Запустите **Docker Desktop** и дождитесь, пока индикатор станет зелёным.
